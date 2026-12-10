@@ -79,8 +79,8 @@
 <!-- ===== ライブラリ ===== -->
 <section id="lib" class="on">
   <div class="card"><div id="studyCard"></div><button class="btn" id="repBtn" type="button" style="width:100%;margin-top:10px">📋 期間を選んで一覧表を出す（SNS・動画用）</button><div id="repBox" style="display:none"></div></div>
-  <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>📻 BBC Global News Podcast</b><a href="https://podcasts.apple.com/nl/podcast/global-news-podcast/id135067274" target="_blank" class="small" style="color:var(--sub)">Apple Podcasts ↗</a></div>
-    <button class="btn" id="podBtn" type="button" style="width:100%;margin-top:8px">🆕 最新のエピソードを見る</button><div id="podList"></div></div>
+  <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>📻 ポッドキャスト</b></div>
+    <div style="display:flex;gap:6px;margin-top:8px"><button class="btn" id="podBtn1" type="button" style="flex:1">🌱 6 Minute English<br><span class="small">B1〜B2・ゆっくり</span></button><button class="btn" id="podBtn" type="button" style="flex:1">📰 Global News<br><span class="small">B2〜C1・ニュース</span></button></div><div id="podList"></div></div>
   <div class="card">
     <div class="row">
       <input id="q" placeholder="🔍 タイトル・タグ・スクリプトで検索">
@@ -426,9 +426,11 @@ async function splitItem(id){
 
 /* ---------- ポッドキャスト（BBC Global News Podcast） ---------- */
 // 一覧（RSS）はアプリの中で読める。音声は取り込めればそのまま、だめならダウンロードしてから「＋追加」
-const PODS = [{name:"BBC Global News Podcast", rss:"https://podcasts.files.bbci.co.uk/p02nq0gn.rss", page:"https://podcasts.apple.com/nl/podcast/global-news-podcast/id135067274", tag:"BBC"}];
+const PODS = [{name:"BBC Global News Podcast", rss:"https://podcasts.files.bbci.co.uk/p02nq0gn.rss", page:"https://podcasts.apple.com/nl/podcast/global-news-podcast/id135067274", tag:"BBC"},
+  {name:"6 Minute English", rss:"https://podcasts.files.bbci.co.uk/p02pc9tn.rss", page:"https://podcasts.apple.com/podcast/id262026947", tag:"6 Minute"}];
+let podCur = 0;
 async function loadPod(i){
-  const p = PODS[i], box = $("#podList"); box.innerHTML = '<p class="small">読み込んでいます…</p>';
+  podCur = i; const p = PODS[i], box = $("#podList"); box.innerHTML = '<p class="small">' + esc(p.name) + ' を読み込んでいます…</p>';
   try{
     const x = new DOMParser().parseFromString(await (await fetch(p.rss, {cache:"no-store"})).text(), "text/xml");
     const have = new Set(metas.map(m=>m.podGuid).filter(Boolean));
@@ -437,7 +439,7 @@ async function loadPod(i){
       date: new Date(it.querySelector("pubDate")?.textContent || ""), url: it.querySelector("enclosure")?.getAttribute("url") || "",
       dur: it.getElementsByTagName("itunes:duration")[0]?.textContent || ""}));
     POD_EPS = eps.map(e=>Object.assign(e, {tag:p.tag}));
-    box.innerHTML = eps.map((e,k)=>`<div class="item"><div class="t"><b>${esc(e.title)}</b><span class="pill">${e.date.toLocaleDateString("ja-JP",{month:"numeric",day:"numeric",weekday:"short"})}</span>${e.dur ? '<span class="pill">' + esc(fmtDur(e.dur)) + '</span>' : ""}${have.has(e.guid) ? '<span class="pill">✅ 取り込み済み</span>' : ""}</div>
+    box.innerHTML = '<div class="small" style="margin:8px 0 2px"><b>' + esc(p.name) + '</b>　<a href="' + p.page + '" target="_blank" style="color:var(--sub)">Apple Podcasts ↗</a></div>' + eps.map((e,k)=>`<div class="item"><div class="t"><b>${esc(e.title)}</b><span class="pill">${e.date.toLocaleDateString("ja-JP",{month:"numeric",day:"numeric",weekday:"short"})}</span>${e.dur ? '<span class="pill">' + esc(fmtDur(e.dur)) + '</span>' : ""}${have.has(e.guid) ? '<span class="pill">✅ 取り込み済み</span>' : ""}</div>
       <div class="ops"><button data-pod="${k}">${have.has(e.guid) ? "▶ 開く" : "⬇ 取り込む"}</button></div></div>`).join("") || '<p class="small">エピソードが見つかりませんでした</p>';
   }catch(e){ box.innerHTML = '<p class="small">一覧を読み込めませんでした：' + esc(e.message||String(e)) + '</p>'; }
 }
@@ -453,7 +455,7 @@ async function grabPod(k){
     const b = await r.blob();
     const d = e.date, nm = `BBC-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}.mp3`;
     const id = await importFiles([new File([b], nm, {type:"audio/mpeg"})], {title: e.title, tag: e.tag, podGuid: e.guid});
-    toast("取り込みました。開いて「📝 スクリプト」を押してください", 4000); loadPod(0);
+    toast("取り込みました。開いて「📝 スクリプト」を押してください", 4000); loadPod(podCur);
     if(id) openItem(id);
   }catch(err){
     // ブラウザの制限で直接取り込めないときは、ふつうにダウンロードしてから「＋追加」で入れてもらう
@@ -584,6 +586,7 @@ let userPaused = true, lastRecT = 0;
 function userPause(){ userPaused = true; au.pause(); }
 au.addEventListener("play", ()=>{ userPaused = false; });
 $("#podBtn").onclick = ()=>loadPod(0);
+$("#podBtn1").onclick = ()=>loadPod(1);
 addEventListener("offline", ()=>toast("📴 オフラインです。再生・区切り・保存済みのスクリプトと和訳は使えます（スクリプト作り・解説・単語の意味は通信が必要です）", 6000));
 addEventListener("online", ()=>toast("📶 通信が戻りました", 2500));
 $("#repBtn").onclick = ()=>{ const b = $("#repBox"); if(b.style.display === "block"){ b.style.display = "none"; return; } openReport(); };
