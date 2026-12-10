@@ -1,0 +1,239 @@
+package com.naachi.datealarm
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.DatePickerDialog
+import android.app.NotificationManager
+import android.app.TimePickerDialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import android.text.InputType
+import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+/** 日付と時刻を指定して鳴らすアラーム。アプリを閉じても、スマホを再起動しても鳴る */
+class MainActivity : Activity() {
+    private val red = Color.rgb(216, 52, 43)
+    private val bg = Color.rgb(23, 23, 26)
+    private val card = Color.rgb(36, 36, 41)
+    private val mute = Color.rgb(165, 160, 155)
+    private lateinit var list: LinearLayout
+    private lateinit var warn: LinearLayout
+    private lateinit var next: TextView
+    private val ui = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable { override fun run() { renderNext(); ui.postDelayed(this, 1000) } }
+    private val W = arrayOf("日", "月", "火", "水", "木", "金", "土")
+
+    private fun tv(size: Float, color: Int = Color.WHITE, bold: Boolean = false) = TextView(this).apply {
+        textSize = size; setTextColor(color); if (bold) setTypeface(typeface, Typeface.BOLD)
+    }
+    private fun round(c: Int, r: Float = 36f, stroke: Int = 0) = GradientDrawable().apply {
+        cornerRadius = r; setColor(c); if (stroke != 0) setStroke(3, stroke)
+    }
+    private fun fmt(ms: Long): String {
+        val c = Calendar.getInstance().apply { timeInMillis = ms }
+        return "%d/%d（%s） %d:%02d".format(c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH),
+            W[c.get(Calendar.DAY_OF_WEEK) - 1], c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
+    }
+    private fun left(ms: Long): String {
+        var s = maxOf(0L, ms / 1000)
+        val d = s / 86400; s %= 86400
+        val h = s / 3600; val m = s % 3600 / 60
+        return (if (d > 0) "${d}日 " else "") + (if (h > 0 || d > 0) "${h}時間 " else "") + "${m}分"
+    }
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        window.statusBarColor = bg
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(44, 70, 44, 80); setBackgroundColor(bg) }
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = round(red, 56f); setPadding(48, 44, 48, 44); gravity = Gravity.CENTER
+        }
+        head.addView(tv(16f, Color.WHITE, true).apply { text = "日時アラーム"; gravity = Gravity.CENTER })
+        next = tv(19f).apply { gravity = Gravity.CENTER; setPadding(0, 16, 0, 0) }
+        head.addView(next)
+        col.addView(head)
+
+        warn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(warn)
+
+        val add = Button(this).apply {
+            text = "＋ アラームを追加"; textSize = 20f; isAllCaps = false; setTextColor(Color.WHITE)
+            background = round(red, 36f)
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 170).apply { setMargins(0, 36, 0, 0) }
+            setOnClickListener { pickDate() }
+        }
+        col.addView(add)
+
+        val quick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 20, 0, 0) }
+        fun q(t: String, onClick: () -> Unit) = Button(this).apply {
+            text = t; textSize = 14f; isAllCaps = false; setTextColor(Color.WHITE); background = round(card, 60f, Color.rgb(60, 60, 66))
+            layoutParams = LinearLayout.LayoutParams(0, 120, 1f).apply { setMargins(6, 0, 6, 0) }
+            setOnClickListener { onClick() }
+        }
+        quick.addView(q("10秒後に試す") { addAlarm(System.currentTimeMillis() + 10_000, "テスト") })
+        quick.addView(q("明日の同じ時刻") {
+            val c = Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, 1); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
+            askLabel(c.timeInMillis)
+        })
+        col.addView(quick)
+
+        col.addView(tv(20f, Color.WHITE, true).apply { text = "登録中のアラーム"; setPadding(4, 56, 0, 16) })
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(list)
+        col.addView(tv(13f, mute).apply {
+            text = "アプリを閉じても、画面を消しても、スマホを再起動しても鳴ります。音は「アラーム」の音量で鳴るので、マナーモードでも鳴ります。"
+            setPadding(4, 40, 4, 0)
+        })
+
+        setContentView(ScrollView(this).apply { setBackgroundColor(bg); addView(col) })
+
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Store.rescheduleAll(this)
+        render(); renderWarn(); ui.post(tick)
+    }
+    override fun onPause() { super.onPause(); ui.removeCallbacks(tick) }
+    override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) { renderWarn() }
+
+    // ---- 追加：日付 → 時刻 → 名前 ----
+    private fun pickDate() {
+        val c = Calendar.getInstance()
+        DatePickerDialog(this, { _, y, m, d ->
+            val t = Calendar.getInstance().apply { add(Calendar.MINUTE, 10) }
+            TimePickerDialog(this, { _, h, mi ->
+                val at = Calendar.getInstance().apply { set(y, m, d, h, mi, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+                if (at <= System.currentTimeMillis()) { Toast.makeText(this, "過去の日時は設定できません", Toast.LENGTH_LONG).show(); return@TimePickerDialog }
+                askLabel(at)
+            }, t.get(Calendar.HOUR_OF_DAY), t.get(Calendar.MINUTE), true).show()
+        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).apply {
+            datePicker.minDate = System.currentTimeMillis() - 1000
+        }.show()
+    }
+
+    private fun askLabel(at: Long) {
+        val e = EditText(this).apply { hint = "名前（なくてもOK）"; inputType = InputType.TYPE_CLASS_TEXT; setSingleLine() }
+        val box = LinearLayout(this).apply { setPadding(56, 20, 56, 0); addView(e, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
+        AlertDialog.Builder(this).setTitle(fmt(at)).setView(box)
+            .setPositiveButton("セット") { _, _ -> addAlarm(at, e.text.toString().trim()) }
+            .setNegativeButton("やめる", null).show()
+    }
+
+    private fun addAlarm(at: Long, label: String) {
+        Store.add(this, at, label)
+        Toast.makeText(this, fmt(at) + " にセットしました（あと " + left(at - System.currentTimeMillis()) + "）", Toast.LENGTH_LONG).show()
+        render(); renderNext()
+    }
+
+    // ---- 表示 ----
+    private fun renderNext() {
+        val n = Store.all(this).filter { it.state == "on" }.minByOrNull { it.at }
+        next.text = if (n == null) "アラームは未登録です"
+        else "次：" + n.label.ifBlank { "アラーム" } + "\n" + fmt(n.at) + "\nあと " + left(n.at - System.currentTimeMillis())
+    }
+
+    private fun render() {
+        list.removeAllViews()
+        val all = Store.all(this).sortedWith(compareBy<Alarm>({ if (it.state == "on") 0 else 1 }, { it.at }))
+        if (all.isEmpty()) {
+            list.addView(tv(15f, mute).apply { text = "まだありません。「＋ アラームを追加」で日付と時刻を選んでください。"; setPadding(8, 8, 8, 8) })
+            return
+        }
+        for (a in all) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = round(if (a.state == "missed") Color.rgb(70, 30, 28) else card, 32f); setPadding(36, 26, 20, 26)
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(0, 0, 0, 18) }
+                alpha = if (a.state == "done") 0.5f else 1f
+            }
+            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            t.addView(tv(22f, Color.WHITE, true).apply { text = fmt(a.at) })
+            val st = when (a.state) { "missed" -> "見逃し・"; "done" -> "鳴動済み・"; else -> "" }
+            t.addView(tv(15f, if (a.state == "missed") Color.rgb(255, 150, 140) else mute).apply { text = st + a.label.ifBlank { "アラーム" } })
+            row.addView(t, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            row.addView(Button(this).apply {
+                text = "削除"; textSize = 14f; isAllCaps = false; setTextColor(mute); background = round(Color.TRANSPARENT, 24f, Color.rgb(70, 70, 76))
+                layoutParams = LinearLayout.LayoutParams(170, 120)
+                setOnClickListener {
+                    AlertDialog.Builder(this@MainActivity).setMessage(fmt(a.at) + " のアラームを削除しますか？")
+                        .setPositiveButton("削除") { _, _ -> Store.remove(this@MainActivity, a.id); render(); renderNext() }
+                        .setNegativeButton("やめる", null).show()
+                }
+            })
+            list.addView(row)
+        }
+        if (all.any { it.state != "on" }) {
+            list.addView(Button(this).apply {
+                text = "終わったアラームを消す"; textSize = 14f; isAllCaps = false; setTextColor(mute); setBackgroundColor(Color.TRANSPARENT)
+                setOnClickListener { Store.save(this@MainActivity, Store.all(this@MainActivity).filter { it.state == "on" }); render() }
+            })
+        }
+    }
+
+    // ---- 確実に鳴らすための設定（足りないものだけ出す） ----
+    private fun renderWarn() {
+        warn.removeAllViews()
+        fun w(msg: String, btn: String, go: () -> Unit) {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; background = round(Color.rgb(60, 45, 20), 32f); setPadding(36, 28, 36, 20)
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(0, 28, 0, 0) }
+            }
+            box.addView(tv(15f, Color.rgb(255, 220, 160)).apply { text = msg })
+            box.addView(Button(this).apply {
+                text = btn; isAllCaps = false; textSize = 15f; setTextColor(Color.WHITE); background = round(Color.rgb(120, 85, 30), 24f)
+                layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, 110).apply { setMargins(0, 14, 0, 0) }
+                setOnClickListener { try { go() } catch (e: Exception) { openAppSettings() } }
+            })
+            warn.addView(box)
+        }
+        val nm = getSystemService(NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled())
+            w("通知がオフです。オンにしないと、鳴ったときの画面が出ません。", "通知をオンにする") {
+                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            }
+        if (!Store.canExact(this))
+            w("「アラームとリマインダー」の許可がありません。時刻ぴったりに鳴らすために許可してください。", "許可する") {
+                startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
+            }
+        if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent())
+            w("「全画面通知」の許可がありません。ロック中に鳴ったとき、画面いっぱいに出すために許可してください。", "許可する") {
+                startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
+            }
+        val pm = getSystemService(PowerManager::class.java)
+        if (!pm.isIgnoringBatteryOptimizations(packageName))
+            w("電池の最適化の対象になっています。長く使わないとスマホがアプリを止めることがあるので、「制限なし」にしておくと安心です。", "制限なしにする") {
+                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+            }
+    }
+
+    private fun openAppSettings() {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+    }
+}
