@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -28,13 +29,11 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 /** 日付と時刻を指定して鳴らすアラーム。アプリを閉じても、スマホを再起動しても鳴る */
 class MainActivity : Activity() {
+    companion object { const val VOICE = "com.naachi.datealarm.VOICE" }
     private val red = Color.rgb(216, 52, 43)
     private val bg = Color.rgb(23, 23, 26)
     private val card = Color.rgb(36, 36, 41)
@@ -42,6 +41,8 @@ class MainActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var warn: LinearLayout
     private lateinit var next: TextView
+    private lateinit var aiBtn: Button
+    private val prefs by lazy { getSharedPreferences("s", MODE_PRIVATE) }
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable { override fun run() { renderNext(); ui.postDelayed(this, 1000) } }
     private val W = arrayOf("日", "月", "火", "水", "木", "金", "土")
@@ -80,10 +81,18 @@ class MainActivity : Activity() {
         warn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(warn)
 
-        val add = Button(this).apply {
-            text = "＋ アラームを追加"; textSize = 20f; isAllCaps = false; setTextColor(Color.WHITE)
+        val mic = Button(this).apply {
+            text = "🎤 声でセット"; textSize = 22f; isAllCaps = false; setTextColor(Color.WHITE)
             background = round(red, 36f)
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 170).apply { setMargins(0, 36, 0, 0) }
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 200).apply { setMargins(0, 36, 0, 0) }
+            setOnClickListener { listen() }
+        }
+        col.addView(mic)
+        col.addView(tv(13f, mute).apply { text = "例：「明日の朝7時に病院」「12月24日15時半 歯医者」「30分後」「来週の月曜9時 会議」"; setPadding(8, 14, 8, 0) })
+        val add = Button(this).apply {
+            text = "＋ 日付と時刻を選んで追加"; textSize = 17f; isAllCaps = false; setTextColor(Color.WHITE)
+            background = round(card, 36f, Color.rgb(60, 60, 66))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 150).apply { setMargins(0, 28, 0, 0) }
             setOnClickListener { pickDate() }
         }
         col.addView(add)
@@ -109,7 +118,15 @@ class MainActivity : Activity() {
             setPadding(4, 40, 4, 0)
         })
 
+        aiBtn = Button(this).apply {
+            textSize = 14f; isAllCaps = false; setTextColor(mute); background = round(Color.TRANSPARENT, 24f, Color.rgb(70, 70, 76))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 130).apply { setMargins(0, 36, 0, 0) }
+            setOnClickListener { askKey() }
+        }
+        col.addView(aiBtn); renderAiBtn()
+
         setContentView(ScrollView(this).apply { setBackgroundColor(bg); addView(col) })
+        if (intent?.action == VOICE) listen()
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -121,7 +138,74 @@ class MainActivity : Activity() {
         render(); renderWarn(); ui.post(tick)
     }
     override fun onPause() { super.onPause(); ui.removeCallbacks(tick) }
+    override fun onNewIntent(i: Intent?) { super.onNewIntent(i); if (i?.action == VOICE) listen() }
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) { renderWarn() }
+
+    // ---- 声でセット：まず端末の中で読み取り、だめなときだけ AI ----
+    private fun listen() {
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "いつ鳴らしますか？（例：明日の朝7時に病院）")
+        try { startActivityForResult(i, 7) }
+        catch (e: Exception) { Toast.makeText(this, "この端末では音声入力が使えません（Googleアプリを確認してください）", Toast.LENGTH_LONG).show() }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(rc: Int, res: Int, data: Intent?) {
+        super.onActivityResult(rc, res, data)
+        if (rc != 7 || res != RESULT_OK) return
+        val cands = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) ?: return
+        if (cands.isEmpty()) return
+        val said = cands[0]
+        for (c in cands) {
+            val r = VoiceParse.parse(c) ?: continue
+            confirm(r.at, r.label, c, ""); return
+        }
+        val key = prefs.getString("key", "") ?: ""
+        if (key.isBlank()) { failed(said, "日時がわかりませんでした。AIのキーを設定すると、もっと自由な言い方でもセットできます。"); return }
+        val wait = Toast.makeText(this, "AIで読み取っています…", Toast.LENGTH_SHORT); wait.show()
+        Thread {
+            val out = try { Ai.read(key, said) } catch (e: Exception) { Ai.Out(null, "", e.message ?: "AIにつながりませんでした") }
+            runOnUiThread {
+                wait.cancel()
+                if (out.at != null) confirm(out.at, out.label, said, out.note)
+                else failed(said, out.note.ifBlank { "日時がわかりませんでした。" })
+            }
+        }.start()
+    }
+
+    private fun confirm(at: Long, label: String, said: String, note: String) {
+        val msg = "名前：" + label.ifBlank { "アラーム" } + "\nあと " + left(at - System.currentTimeMillis()) +
+            (if (note.isNotBlank()) "\n\n$note" else "") + "\n\n聞き取り：「$said」"
+        AlertDialog.Builder(this).setTitle(fmt(at) + " に鳴らす").setMessage(msg)
+            .setPositiveButton("セット") { _, _ -> addAlarm(at, label) }
+            .setNeutralButton("言い直す") { _, _ -> listen() }
+            .setNegativeButton("やめる", null).show()
+    }
+
+    private fun failed(said: String, why: String) {
+        AlertDialog.Builder(this).setTitle("セットできませんでした").setMessage("$why\n\n聞き取り：「$said」")
+            .setPositiveButton("言い直す") { _, _ -> listen() }
+            .setNeutralButton("手で選ぶ") { _, _ -> pickDate() }
+            .setNegativeButton("やめる", null).show()
+    }
+
+    private fun renderAiBtn() {
+        val has = !(prefs.getString("key", "") ?: "").isBlank()
+        aiBtn.text = if (has) "AI（OpenAI）：設定済み ✓　変更する" else "AI（OpenAI）のキーを設定（なくても使えます）"
+    }
+
+    private fun askKey() {
+        val e = EditText(this).apply { hint = "sk-..."; setText(prefs.getString("key", "")); setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        val box = LinearLayout(this).apply { setPadding(56, 20, 56, 0); addView(e, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
+        AlertDialog.Builder(this).setTitle("OpenAI のキー")
+            .setMessage("ふつうの言い方は端末の中だけで読み取ります。読み取れなかったときだけ、AIに一度聞きます（数秒・1回1円未満）。")
+            .setView(box)
+            .setPositiveButton("保存") { _, _ -> prefs.edit().putString("key", e.text.toString().trim()).apply(); renderAiBtn() }
+            .setNegativeButton("やめる", null).show()
+    }
 
     // ---- 追加：日付 → 時刻 → 名前 ----
     private fun pickDate() {
