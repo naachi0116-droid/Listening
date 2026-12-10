@@ -295,14 +295,14 @@ function libRow(m){
     const pct = m.duration ? Math.round((m.lastPos||0)/m.duration*100) : 0;
     return `<div class="item"><div class="t" data-open="${m.id}" style="cursor:pointer"><b>${/^video/.test(m.type)?"🎬 ":"🎧 "}${esc(numFirst(m.title))}</b>
       <span class="pill">${fmt(m.duration)}</span>${m.tag?'<span class="pill">'+esc(m.tag)+'</span>':""}${m.script?'<span class="pill">📝 スクリプト</span>':""}${pct?'<span class="pill">'+pct+'%</span>':""}${(()=>{ try{ const t = ST.files[m.id]; return t >= 60 ? '<span class="pill">⏱ ' + fmtT(t) + '</span>' : ""; }catch(e){ return ""; } })()}<div class="small" style="margin-top:2px">元のファイル：${esc(m.name||"")}${m.where?"（"+esc(m.where)+"）":""}</div></div>
-      <div class="ops" style="display:flex;gap:4px">${(m.duration||0) > 20*60 || !m.duration ? `<button data-split="${m.id}" title="15分ずつに分ける">✂</button>` : ""}<button data-edit="${m.id}">✏️</button><button data-del="${m.id}">🗑</button></div></div>`;
+      <div class="ops" style="display:flex;gap:4px">${(m.duration||0) > 20*60 || !m.duration ? (()=>{ const ps = metas.filter(x=>x.partOf === m.id); const n = Math.max(0, ...ps.map(x=>{ const r = numFirst(x.title).match(/^【\d+\/(\d+)】/); return r ? +r[1] : 0; })); return ps.length && ps.length < n ? `<button data-split="${m.id}" title="途中で止まった続きを分ける" style="color:#ffd54a">✂ 続き ${ps.length}/${n}</button>` : `<button data-split="${m.id}" title="15分ずつに分ける">✂</button>`; })() : ""}<button data-edit="${m.id}">✏️</button><button data-del="${m.id}">🗑</button></div></div>`;
 }
 $("#q").oninput = renderLib;
 $("#tags").onclick = e=>{ const c = e.target.closest(".chip"); if(!c) return; tagFilter = c.dataset.t; renderLib(); };
 $("#list").onclick = async e=>{
   const b = e.target.closest("[data-open],[data-edit],[data-del],[data-save],[data-cancel],[data-split]"); if(!b) return;
   if(b.dataset.split){
-    if(!b.dataset.sure){ b.dataset.sure = "1"; b.textContent = "15分ずつ分ける？"; setTimeout(()=>{ delete b.dataset.sure; b.textContent = "✂"; }, 3500); return; }
+    if(!b.dataset.sure){ b.dataset.sure = "1"; const old = b.textContent; b.textContent = "15分ずつ分ける？"; setTimeout(()=>{ delete b.dataset.sure; b.textContent = old; }, 3500); return; }
     return splitItem(b.dataset.split);
   }
   if(b.dataset.open) return openItem(b.dataset.open);
@@ -342,7 +342,7 @@ async function importFiles(files, extra){
    動画（mp4/m4a/mov）は音声だけを取り出し、作り直さずにそのまま切り分ける（音質そのまま・軽い）。mp3 はファイルを切り分ける。
    どちらもファイル全体を展開しないので、2時間の動画でもスマホのメモリが足りなくならない */
 function loadScriptOnce(src){ return new Promise((res, rej)=>{ if(document.querySelector(`script[src="${src}"]`)) return res(); const t = document.createElement("script"); t.src = src; t.onload = res; t.onerror = ()=>rej(new Error("部品を読み込めません")); document.head.appendChild(t); }); }
-async function splitMp4(blob, partSec, onPart){
+async function splitMp4(blob, partSec, onPart, need){
   await loadScriptOnce("mp4box.min.js");
   const f = MP4Box.createFile(); let info = null, err = null;
   f.onReady = i=>{ info = i; }; f.onError = e=>{ err = e; };
@@ -362,6 +362,7 @@ async function splitMp4(blob, partSec, onPart){
     const out = MP4Box.createFile();
     const tid = out.addTrack({type: entry.type || "mp4a", timescale: ts, samplerate: at.audio.sample_rate, channel_count: at.audio.channel_count, samplesize: 16, hdlr: "soun", name: "audio", description: entry.esds, media_duration: 0});
     const endT = (p+1) * partSec * ts; let base = null;
+    if(need && !need(p)){ while(k < samples.length && (samples[k].cts < endT || p === nParts-1)) k++; continue; }
     while(k < samples.length && (samples[k].cts < endT || p === nParts-1)){
       // 続いて並んでいるサンプルはまとめて読む
       let j = k, end = samples[k].offset + samples[k].size;
@@ -401,20 +402,26 @@ async function splitItem(id){
   const isMp4 = String.fromCharCode(...head.slice(4, 8)) === "ftyp";
   const isMp3 = (head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33) || (head[0] === 0xFF && (head[1] & 0xE0) === 0xE0) || /mpeg|mp3/.test(m.type||"");
   if(!isMp4 && !isMp3){ toast("このファイルの形式（" + (m.type||"不明") + "）は分けられません。mp4 か mp3 にしてください", 5000); return; }
-  toast("15分ずつに分けています…（数十秒〜数分）", 8000);
+  // 途中で止まっていたら、もうある部分は飛ばして続きだけ作る
+  const have = new Set(metas.filter(x=>x.partOf === id).map(x=>{ const r = numFirst(x.title).match(/^【(\d+)\//); return r ? +r[1] - 1 : -1; }));
+  const need = p=>!have.has(p);
+  toast(have.size ? `続きから分けます（${have.size}個はもうあります）。終わるまで画面を開いたままにしてください` : "15分ずつに分けています…終わるまで画面を開いたままにしてください（数分）", 8000);
+  let wl = null; try{ wl = await navigator.wakeLock.request("screen"); }catch(e){}
   const made = [];
   const onPart = async (b, p, n, ext)=>{
+    if(!need(p)) return;
     setProg(Math.round((p+1)/n*100), `分けています… ${p+1}/${n}`);
     const nm = `${m.title} (${p+1}-${n}).${ext}`;
     const nid = await importFiles([new File([b], nm, {type: b.type})], {title: `【${p+1}/${n}】${m.title}`, tag: m.tag || "", partOf: id});
     if(nid) made.push(nid);
   };
   try{
-    if(isMp4) await splitMp4(blob, 15*60, onPart); else await splitMp3(blob, m.duration || 0, 15*60, onPart);
+    if(isMp4) await splitMp4(blob, 15*60, onPart, need); else await splitMp3(blob, m.duration || 0, 15*60, onPart);
     setProg(null, "");
-    toast(`${made.length}つに分けて保存しました。それぞれ開いて「📝 スクリプト」を押してください（元のファイルは残っています）`, 6000);
+    try{ wl && wl.release(); }catch(e){}
+    toast(`${made.length}つ${have.size ? "（続き）" : ""}を作って保存しました。それぞれ開いて「📝 スクリプト」を押してください（元のファイルは残っています）`, 6000);
     await loadLib();
-  }catch(e){ setProg(null, ""); console.warn(e); toast("分けられませんでした：" + (e.message||e), 6000); }
+  }catch(e){ try{ wl && wl.release(); }catch(_){} setProg(null, ""); console.warn(e); toast("分けられませんでした：" + (e.message||e), 6000); }
 }
 
 /* ---------- ポッドキャスト（BBC Global News Podcast） ---------- */
