@@ -239,6 +239,7 @@ function tab(name){
   document.querySelectorAll("section").forEach(s=>s.classList.toggle("on", s.id===name));
   if(name==="play") requestAnimationFrame(()=>{ resizeCanvas(); draw(); });
   if(name==="set") showQuota();
+  if(name==="lib"){ try{ renderLib(); }catch(e){} }
 }
 document.querySelectorAll("header button").forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 
@@ -270,16 +271,31 @@ function renderLib(){
   $("#tags").innerHTML = ['<span class="chip'+(tagFilter===""?" on":"")+'" data-t="">すべて</span>'].concat(tags.map(t=>'<span class="chip'+(tagFilter===t?" on":"")+'" data-t="'+esc(t)+'">'+esc(t)+'</span>')).join("");
   const q = $("#q").value.trim().toLowerCase();
   const list = metas.filter(m=>(!tagFilter || m.tag===tagFilter) && (!q || (m.title+" "+(m.tag||"")+" "+m.name).toLowerCase().includes(q) || (m.script||[]).some(s=>(s.en||"").toLowerCase().includes(q))))
-                    .sort((a,b)=>{ const pn = t=>{ const x = numFirst(t).match(/^【(\d+)\//); return x ? +x[1] : 0; }; if(a.partOf && a.partOf === b.partOf) return pn(a.title) - pn(b.title); return (b.openedAt||b.addedAt)-(a.openedAt||a.addedAt); });
+                    .sort(libOrder);
   if(!metas.length){ $("#list").innerHTML = '<p class="small">まだありません。「＋ 追加」から音声や動画のファイルを選んでください（何個でもまとめて選べます）。</p>'; return; }
-  $("#list").innerHTML = list.map(m=>{
+  // 前回聞いたファイルを一番上に出す（検索・タグで絞っていないとき）
+  const lastM = metas.filter(m=>m.openedAt).sort((a,b)=>b.openedAt-a.openedAt)[0];
+  const head = (lastM && !q && !tagFilter && editing!==lastM.id) ? '<div class="small" style="margin:2px 0 4px;font-weight:bold">▶ 前回の続き</div>' + libRow(lastM) + '<div class="small" style="margin:12px 0 4px;font-weight:bold">すべてのファイル</div>' : "";
+  $("#list").innerHTML = head + list.map(m=>{
     if(editing===m.id) return `<div class="item"><div class="t"><label>名前</label><input id="eTitle" value="${esc(m.title)}"><label>タグ</label><input id="eTag" value="${esc(m.tag||"")}" placeholder="BBC、ニュース、商談 など" list="tagList"><label>元のファイルの場所（メモ）</label><input id="eWhere" value="${esc(m.where||"")}" placeholder="例：Googleドライブ／英語学習"></div>
       <div class="ops" style="display:flex;flex-direction:column;gap:4px"><button data-save="${m.id}">保存</button><button data-cancel="1">戻る</button></div></div>`;
+    return libRow(m);
+  }).join("") + '<datalist id="tagList">' + tags.map(t=>'<option value="'+esc(t)+'">').join("") + '<option value="BBC"><option value="ニュース"><option value="商談"><option value="ポッドキャスト"></datalist>';
+}
+// 並び順：分けたファイル（1/12〜12/12）と元のファイルは必ずひとまとまりで番号順。まとまり同士は最後に聞いた順
+function libOrder(a,b){
+  const pn = t=>{ const x = numFirst(t).match(/^【(\d+)\//); return x ? +x[1] : 0; };
+  const gk = m=>m.partOf || m.id, rec = {};
+  for(const m of metas){ const k = gk(m), t = m.openedAt || m.addedAt || 0; if(!(rec[k] >= t)) rec[k] = t; }
+  const ga = gk(a), gb = gk(b);
+  if(ga !== gb) return ((rec[gb]||0) - (rec[ga]||0)) || (ga < gb ? -1 : 1);
+  return (pn(a.title) - pn(b.title)) || ((a.addedAt||0) - (b.addedAt||0));
+}
+function libRow(m){
     const pct = m.duration ? Math.round((m.lastPos||0)/m.duration*100) : 0;
     return `<div class="item"><div class="t" data-open="${m.id}" style="cursor:pointer"><b>${/^video/.test(m.type)?"🎬 ":"🎧 "}${esc(numFirst(m.title))}</b>
       <span class="pill">${fmt(m.duration)}</span>${m.tag?'<span class="pill">'+esc(m.tag)+'</span>':""}${m.script?'<span class="pill">📝 スクリプト</span>':""}${pct?'<span class="pill">'+pct+'%</span>':""}${(()=>{ try{ const t = ST.files[m.id]; return t >= 60 ? '<span class="pill">⏱ ' + fmtT(t) + '</span>' : ""; }catch(e){ return ""; } })()}<div class="small" style="margin-top:2px">元のファイル：${esc(m.name||"")}${m.where?"（"+esc(m.where)+"）":""}</div></div>
       <div class="ops" style="display:flex;gap:4px">${(m.duration||0) > 20*60 || !m.duration ? `<button data-split="${m.id}" title="15分ずつに分ける">✂</button>` : ""}<button data-edit="${m.id}">✏️</button><button data-del="${m.id}">🗑</button></div></div>`;
-  }).join("") + '<datalist id="tagList">' + tags.map(t=>'<option value="'+esc(t)+'">').join("") + '<option value="BBC"><option value="ニュース"><option value="商談"><option value="ポッドキャスト"></datalist>';
 }
 $("#q").oninput = renderLib;
 $("#tags").onclick = e=>{ const c = e.target.closest(".chip"); if(!c) return; tagFilter = c.dataset.t; renderLib(); };
