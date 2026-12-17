@@ -310,6 +310,10 @@ class MainActivity : Activity() {
             w("「全画面通知」の許可がありません。ロック中に鳴ったとき、画面いっぱいに出すために許可してください。", "許可する") {
                 startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
             }
+        if (!Settings.canDrawOverlays(this))
+            w("「他のアプリの上に表示」の許可がありません。スマホを使っている最中に鳴ったとき、画面の上に「止める」の帯を出すために許可してください。", "許可する") {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }
         val pm = getSystemService(PowerManager::class.java)
         if (!pm.isIgnoringBatteryOptimizations(packageName))
             w("電池の最適化の対象になっています。長く使わないとスマホがアプリを止めることがあるので、「制限なし」にしておくと安心です。", "制限なしにする") {
