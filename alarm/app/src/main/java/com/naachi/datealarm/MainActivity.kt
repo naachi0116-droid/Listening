@@ -176,13 +176,17 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    // 声でセット：確認せずにすぐセットして、結果だけ見せる（聞き違いのときは「取り消す」）
     private fun confirm(at: Long, label: String, said: String, note: String) {
+        val a = Store.add(this, at, label)
+        render(); renderNext()
         val msg = "名前：" + label.ifBlank { "アラーム" } + "\nあと " + left(at - System.currentTimeMillis()) +
             (if (note.isNotBlank()) "\n\n$note" else "") + "\n\n聞き取り：「$said」"
-        AlertDialog.Builder(this).setTitle(fmt(at) + " に鳴らす").setMessage(msg)
-            .setPositiveButton("セット") { _, _ -> addAlarm(at, label) }
-            .setNeutralButton("言い直す") { _, _ -> listen() }
-            .setNegativeButton("やめる", null).show()
+        AlertDialog.Builder(this).setTitle("✅ " + fmt(at) + " にセットしました").setMessage(msg)
+            .setPositiveButton("OK", null)
+            .setNegativeButton("取り消す") { _, _ -> Store.remove(this, a.id); render(); renderNext()
+                Toast.makeText(this, "取り消しました", Toast.LENGTH_SHORT).show() }
+            .show()
     }
 
     private fun failed(said: String, why: String) {
