@@ -1398,7 +1398,7 @@ document.addEventListener("pointerdown", autoVoice, true);
 document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible") autoVoice(); });
 
 /* ---------- AIと音声で会話（「次」を素早く2回）----------
-   OpenAI Realtime（gpt-realtime-mini）に WebRTC でつなぎ、ChatGPT の音声モードのように話せる。
+   OpenAI Realtime（gpt-realtime）に WebRTC でつなぎ、ChatGPT の音声モードのように話せる。
    今の文（英文・和訳・前後の文）を最初に渡しておくので「これどういう意味？」だけで通じる。
    「わかった」「戻って」などと言うか、もう一度「次」を2回押すか、40秒黙ると終わって再生に戻る */
 let talk = null;
@@ -1416,7 +1416,7 @@ async function talkAI(){
     "今聞いている文：" + (c.en || "（なし）") + "\nその和訳：" + (ja || "（なし）") + "\n前の文：" + (c.before || "（なし）") + "\n次の文：" + (c.after || "（なし）") +
     "\n\n質問はふつう、今聞いている文についてです。";
   try{
-    const sess = {type:"realtime", model:"gpt-realtime-mini", instructions: inst,
+    const sess = {type:"realtime", model:"gpt-realtime", instructions: inst,
       audio:{output:{voice:"marin"}, input:{turn_detection:{type:"semantic_vad"}}},
       tools:[{type:"function", name:"end_session", description:"会話を終えて英語の再生に戻る。相手が終わりにしたいときに呼ぶ。", parameters:{type:"object", properties:{}}}], tool_choice:"auto"};
     const r1 = await fetch("https://api.openai.com/v1/realtime/client_secrets", {method:"POST", headers:{"Authorization":"Bearer " + S.key, "Content-Type":"application/json"}, body: JSON.stringify({session: sess})});
