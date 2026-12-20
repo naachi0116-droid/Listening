@@ -102,13 +102,21 @@
     <div id="nowEn"></div><div id="wordBox"></div><div id="nowJa"></div>
     <button class="btn" id="explainBtn" type="button" style="margin-top:8px;width:100%">🧩 この文を詳しく解説（構文・意味）</button><div id="explainBox"></div>
     <div class="grid g2">
+      <button class="btn" id="bMark">＋区切り</button>
+      <button class="btn" id="bUnmark">区切り削除</button>
+    </div>
+    <button class="btn" id="bTalk" style="width:100%;margin-top:6px">🤖 AIと声で話す（車：ハンドルの「次」を素早く2回）</button>
+    <div id="voiceHint" class="small" style="display:none;text-align:center;color:var(--mk);margin-top:4px"></div>
+    <button class="btn" id="bScr" style="width:100%;margin-top:8px">📝 スクリプト</button>
+    <button class="btn" id="bSplit" type="button" style="width:100%;margin-top:8px;display:none">✂ このファイルを15分ずつに分ける（長くてスクリプトが作れないとき）</button>
+    <button class="btn" id="bAutoCut" style="width:100%;margin-top:8px">✂ 区切りを作り直す（文の切れ目＋息つぎ）</button>
+    <details style="margin-top:10px"><summary class="small" style="padding:8px 0;cursor:pointer">⚙ その他の操作（あまり使わないもの）</summary>
+    <div class="grid g2">
       <button class="btn" id="bBack">−5秒</button>
       <button class="btn" id="bFwd">+5秒</button>
     </div>
-    <div class="grid g4">
+    <div class="grid g2">
       <button class="btn" id="bBackS">−0.5秒</button>
-      <button class="btn" id="bMark">＋区切り</button>
-      <button class="btn" id="bUnmark">区切り削除</button>
       <button class="btn" id="bFwdS">+0.5秒</button>
     </div>
     <div class="grid g2">
@@ -119,16 +127,10 @@
       <button class="btn" id="bVoice">🎙 音声操作</button>
       <button class="btn" id="bAsk">❓ 質問</button>
     </div>
-    <button class="btn" id="bTalk" style="width:100%;margin-top:6px">🤖 AIと声で話す（車：ハンドルの「次」を素早く2回）</button>
-    <div id="voiceHint" class="small" style="display:none;text-align:center;color:var(--mk);margin-top:4px"></div>
-    <div class="grid g2">
-      <button class="btn" id="bJa">全文和訳 非表示</button>
-      <button class="btn" id="bScr">📝 スクリプト</button>
-    </div>
+    <button class="btn" id="bJa" style="width:100%;margin-top:8px">全文和訳 非表示</button>
     <label class="btn" style="display:block;width:100%;margin-top:8px;text-align:center">📄 字幕ファイル（.srt / .vtt）からスクリプトを作る<input id="subFile" type="file" accept=".srt,.vtt,.txt,text/*" style="display:none"></label>
-    <button class="btn" id="bSplit" type="button" style="width:100%;margin-top:8px;display:none">✂ このファイルを15分ずつに分ける（長くてスクリプトが作れないとき）</button>
-    <button class="btn" id="bAutoCut" style="width:100%;margin-top:8px">✂ 区切りを作り直す（文の切れ目＋息つぎ）</button>
     <p class="small" style="margin-top:8px">聞きながら文の切れ目で「＋区切り」を押すと、そこで区切れます。⏮⏭で前後の区切りへ、🔁で今の区切りをくり返します。下の細かい波形をタップすると、その位置に移動します。車のハンドルやイヤホンの「前/次」ボタンでも区切りを移動できます。</p>
+    </details>
   </div>
   <div class="card" id="scrCard">
     <div class="row"><b>スクリプト</b><span id="scrStat" class="small" style="text-align:right"></span></div>
