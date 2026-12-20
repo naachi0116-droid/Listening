@@ -119,6 +119,7 @@
       <button class="btn" id="bVoice">🎙 音声操作</button>
       <button class="btn" id="bAsk">❓ 質問</button>
     </div>
+    <button class="btn" id="bTalk" style="width:100%;margin-top:6px">🤖 AIと声で話す（車：ハンドルの「次」を素早く2回）</button>
     <div id="voiceHint" class="small" style="display:none;text-align:center;color:var(--mk);margin-top:4px"></div>
     <div class="grid g2">
       <button class="btn" id="bJa">全文和訳 非表示</button>
@@ -1396,6 +1397,70 @@ au.addEventListener("play", autoVoice);
 document.addEventListener("pointerdown", autoVoice, true);
 document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible") autoVoice(); });
 
+/* ---------- AIと音声で会話（「次」を素早く2回）----------
+   OpenAI Realtime（gpt-realtime-mini）に WebRTC でつなぎ、ChatGPT の音声モードのように話せる。
+   今の文（英文・和訳・前後の文）を最初に渡しておくので「これどういう意味？」だけで通じる。
+   「わかった」「戻って」などと言うか、もう一度「次」を2回押すか、40秒黙ると終わって再生に戻る */
+let talk = null;
+function talkHint(t){ const el = $("#voiceHint"); el.style.display = t ? "block" : "none"; el.textContent = t; }
+async function talkAI(){
+  if(talk){ endTalk(); return; }
+  if(!S.key){ toast("設定でOpenAI APIキーを入れてください", 3000); return; }
+  const wasPlaying = !au.paused; userPause();
+  const c = curSentence(), k = curK >= 0 ? curK : 0, ja = (cur && cur.script && cur.script[k] && cur.script[k].ja) || "";
+  const T = talk = {pc:null, ms:null, out:null, idle:0, ending:false, wasPlaying, t0:Date.now()};
+  talkHint("🤖 AIにつないでいます…"); logEv("AI会話：開始");
+  const inst = "あなたは日本人の英語学習者（40代男性、オランダ在住）のための英語の先生です。相手は運転中に英語の音声を聞いていて、声だけでやり取りしています。" +
+    "答えは日本語で、短く（2〜4文）、話し言葉で。画面は見られないので、記号や箇条書きは使わない。英語の例を言うときは英語の部分をはっきりゆっくり発音する。" +
+    "相手が「わかった」「ありがとう」「もういい」「戻って」「再生して」「終わり」などと言って会話を終えたいときは、ひとこと短く返してから end_session を呼ぶ。\n\n" +
+    "今聞いている文：" + (c.en || "（なし）") + "\nその和訳：" + (ja || "（なし）") + "\n前の文：" + (c.before || "（なし）") + "\n次の文：" + (c.after || "（なし）") +
+    "\n\n質問はふつう、今聞いている文についてです。";
+  try{
+    const sess = {type:"realtime", model:"gpt-realtime-mini", instructions: inst,
+      audio:{output:{voice:"marin"}, input:{turn_detection:{type:"semantic_vad"}}},
+      tools:[{type:"function", name:"end_session", description:"会話を終えて英語の再生に戻る。相手が終わりにしたいときに呼ぶ。", parameters:{type:"object", properties:{}}}], tool_choice:"auto"};
+    const r1 = await fetch("https://api.openai.com/v1/realtime/client_secrets", {method:"POST", headers:{"Authorization":"Bearer " + S.key, "Content-Type":"application/json"}, body: JSON.stringify({session: sess})});
+    const j1 = await r1.json(); if(!r1.ok || !j1.value) throw new Error((j1.error && j1.error.message) || ("HTTP " + r1.status));
+    if(talk !== T) return;
+    const pc = T.pc = new RTCPeerConnection();
+    const out = T.out = new Audio(); out.autoplay = true;
+    pc.ontrack = e=>{ out.srcObject = e.streams[0]; out.play().catch(()=>{}); };
+    T.ms = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
+    if(talk !== T){ T.ms.getTracks().forEach(t=>t.stop()); return; }
+    pc.addTrack(T.ms.getTracks()[0], T.ms);
+    const dc = pc.createDataChannel("oai-events");
+    dc.onopen = ()=>{ talkHint("🤖 AIと会話中：どうぞ話してください（終わるときは「わかった」）");
+      dc.send(JSON.stringify({type:"response.create", response:{instructions:"「はい、どうぞ」とだけ短く言う。"}})); };
+    dc.onmessage = e=>{ let m; try{ m = JSON.parse(e.data); }catch(_){ return; }
+      if(m.type === "input_audio_buffer.speech_started" || m.type === "response.output_audio.delta" || m.type === "output_audio_buffer.started") bump();
+      if(m.type === "output_audio_buffer.stopped" || m.type === "response.done") bump();
+      if(m.type === "response.function_call_arguments.done" && m.name === "end_session"){ T.ending = true; setTimeout(()=>{ if(talk === T) endTalk(); }, 2500); }
+      if(m.type === "output_audio_buffer.stopped" && T.ending) setTimeout(()=>{ if(talk === T) endTalk(); }, 400);
+      if(m.type === "error") console.warn("realtime", m.error);
+    };
+    const bump = ()=>{ clearTimeout(T.idle); T.idle = setTimeout(()=>{ if(talk === T) endTalk(); }, 40000); };
+    bump();
+    const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
+    const r2 = await fetch("https://api.openai.com/v1/realtime/calls", {method:"POST", body: offer.sdp, headers:{"Authorization":"Bearer " + j1.value, "Content-Type":"application/sdp"}});
+    if(!r2.ok) throw new Error("接続できません（HTTP " + r2.status + "）");
+    await pc.setRemoteDescription({type:"answer", sdp: await r2.text()});
+  }catch(e){
+    console.warn(e); const msg = e.message || String(e);
+    endTalk(true); talkHint("🤖 AIにつなげませんでした：" + msg); setTimeout(()=>talkHint(""), 6000);
+    toast("AIにつなげませんでした：" + msg, 5000);
+  }
+}
+function endTalk(noResume){
+  const T = talk; if(!T) return; talk = null;
+  clearTimeout(T.idle);
+  try{ T.ms && T.ms.getTracks().forEach(t=>t.stop()); }catch(e){}
+  try{ T.pc && T.pc.close(); }catch(e){}
+  try{ if(T.out){ T.out.pause(); T.out.srcObject = null; } }catch(e){}
+  logEv("AI会話：終了（" + Math.round((Date.now() - T.t0)/1000) + "秒）");
+  talkHint(""); beep();
+  if(!noResume && cur) setTimeout(()=>au.play().catch(()=>{}), 700);   // マイクを止めてから再生に戻す（車の音の出口が戻るのを待つ）
+}
+
 /* ---------- AIに質問 ---------- */
 let qMode = false, qTimer = 0, speaking = false, ttsAu = null;
 const QA = { all(){ return LS.get("ll_qa", []); }, save(a){ LS.set("ll_qa", a.slice(0, 300)); } };
@@ -1469,6 +1534,7 @@ $("#qaList").onclick = async e=>{
   else if(b.dataset.qdel){ all.splice(+b.dataset.qdel, 1); QA.save(all); renderQA(); }
   else { const x = all[+b.dataset.qgo]; await openItem(x.id); tab("play"); setTimeout(()=>{ seek(x.t); }, 400); }
 };
+$("#bTalk").onclick = ()=>talkAI();
 $("#bAsk").onclick = ()=>{ if(speaking){ stopSpeak(); return; } startAsk(); };
 $("#bQSend").onclick = ()=>{ const q = $("#qText").value.trim(); if(!q) return; if(!S.key){ toast("設定でOpenAI APIキーを入れてください"); return; } $("#qText").value = ""; askAI(q, {resume:false}); };
 renderQA();
@@ -1484,8 +1550,8 @@ function setMedia(){
     h("previoustrack", ()=>{ logEv("車/イヤホン：前ボタン"); gotoSeg(-1); });
     // 「次」ボタンを素早く2回押すと音声操作（ハンドルに一時停止ボタンがない車向け）。1回なら次の区切りへ
     h("nexttrack", ()=>{ logEv("車/イヤホン：次ボタン");
-      if(S.vmode === "push" && S.key){
-        if(nextTapT){ clearTimeout(nextTapT); nextTapT = 0; listenOnce(); return; }
+      if(S.key){
+        if(nextTapT){ clearTimeout(nextTapT); nextTapT = 0; talkAI(); return; }
         nextTapT = setTimeout(()=>{ nextTapT = 0; gotoSeg(+1); }, 550);
       } else gotoSeg(+1); });
     h("seekbackward", ()=>seek(au.currentTime-5)); h("seekforward", ()=>seek(au.currentTime+5));
