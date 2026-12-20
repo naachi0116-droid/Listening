@@ -81,13 +81,6 @@
   <div class="card"><div id="studyCard"></div><button class="btn" id="repBtn" type="button" style="width:100%;margin-top:10px">📋 期間を選んで一覧表を出す（SNS・動画用）</button><div id="repBox" style="display:none"></div></div>
   <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>📻 ポッドキャスト</b></div>
     <div style="display:flex;gap:6px;margin-top:8px"><button class="btn" id="podBtn1" type="button" style="flex:1">🌱 6 Minute English<br><span class="small">B1〜B2・ゆっくり</span></button><button class="btn" id="podBtn" type="button" style="flex:1">📰 Global News<br><span class="small">B2〜C1・ニュース</span></button></div><div id="podList"></div></div>
-  <div class="card"><b>📖 文章から教材を作る（メール・記事など）</b>
-    <p class="small" style="margin:4px 0 6px">英文を貼り付けると、AIの声で読み上げた音声と、1文ずつの和訳を作ります。あとはふつうの教材と同じように、聞きながら精読できます（1通 数円）。</p>
-    <input id="txTitle" placeholder="名前（なくてもよい。例：Coast 価格のメール）">
-    <textarea id="txBody" rows="5" placeholder="ここに英文を貼り付け" style="width:100%;margin-top:6px;box-sizing:border-box;background:#000;color:inherit;border:1px solid #333;border-radius:10px;padding:8px;font-size:15px"></textarea>
-    <button class="btn pri" id="txMake" type="button" style="width:100%;margin-top:6px">🔊 音声と和訳を作る</button>
-    <button class="btn" id="txSheet" type="button" style="width:100%;margin-top:6px">📥 Googleシートから今日の教材を取り込む</button>
-    <div id="txStat" class="small" style="margin-top:4px"></div></div>
   <div class="card">
     <div class="row">
       <input id="q" placeholder="🔍 タイトル・タグ・スクリプトで検索">
@@ -190,7 +183,6 @@ https://naachi0116-droid.github.io/Listening/loop/
     <label>OpenAI APIキー（スクリプト作成・和訳に使用）</label>
     <input id="sKey" type="password" placeholder="sk-...">
     <p class="small">同じサイトの英作文アプリやながらリスニングに入れたキーがあれば自動で使います。費用はスクリプト作成が音声1分あたり約0.6セント（16分で約10セント）、和訳はほぼ無料です。</p>
-    <label>「文章から教材」を取り込むGoogleシートのURL（ウェブに公開したCSV）</label><input id="sSheet" placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?output=csv">
     <label>ループのあいだの間（秒・0＝止めずにすぐくり返す）</label><input id="sGap" type="number" step="0.1" min="0">
     <label>ループの回数（0＝止めるまで）</label><input id="sReps" type="number" step="1" min="0">
     <label>車の画面に今の文を出す</label>
@@ -432,100 +424,6 @@ async function splitItem(id){
     await loadLib();
   }catch(e){ try{ wl && wl.release(); }catch(_){} setProg(null, ""); console.warn(e); toast("分けられませんでした：" + (e.message||e), 6000); }
 }
-
-/* ---------- 文章から教材を作る ----------
-   文に分けて、1文ずつ AI の声（gpt-4o-mini-tts、PCM）で読み上げ、文と文の間に少し間をあけてつなげて1つの音声（WAV）にする。
-   1文ずつの長さがわかっているので、文の時刻はぴったり。和訳はスクリプトと同じ方法で作る */
-function textSentences(text){
-  const ABBR = /\b(U\.S|U\.K|U\.N|E\.U|Mr|Mrs|Ms|Dr|St|Jr|Sr|vs|etc|e\.g|i\.e|No|Nos|Prof|approx|incl|Ltd|Co|Inc|Ref|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|[A-Z])\./g;
-  const out = [];
-  for(let line of (text||"").replace(/\r/g, "").split(/\n+/)){
-    line = line.replace(/\s+/g, " ").trim(); if(!/[A-Za-z]/.test(line)) continue;
-    if(/^>/.test(line)) continue;   // 引用の行は飛ばす
-    const m = line.replace(ABBR, x=>x.replace(/\./g, "\u2024"));
-    for(const p of m.split(/(?<=[.?!])\s+(?=["'(\[A-Z0-9])/)){ const t = p.replace(/\u2024/g, ".").trim(); if(t) out.push(t); }
-  }
-  return out;
-}
-async function ttsPCM(text){
-  for(let n=0; n<3; n++){
-    try{
-      const r = await fetch("https://api.openai.com/v1/audio/speech", {method:"POST", headers:{Authorization:"Bearer "+S.key, "Content-Type":"application/json"},
-        body:JSON.stringify({model:"gpt-4o-mini-tts", voice:"coral", input:text, instructions:"Read this like a clear, natural native speaker reading a business email aloud. Natural pace, clear pronunciation.", response_format:"pcm"})});
-      if(r.status === 401) throw Object.assign(new Error("APIキーが使えません（401）"), {fatal:true});
-      if(!r.ok) throw new Error("読み上げ " + r.status);
-      return new Int16Array(await r.arrayBuffer());
-    }catch(e){ if(e.fatal || n === 2) throw e; await sleep(1500); }
-  }
-}
-function wavFrom(chunks, rate){
-  const total = chunks.reduce((a,c)=>a + c.length, 0), buf = new ArrayBuffer(44 + total*2), v = new DataView(buf);
-  const w = (o, s)=>{ for(let i=0;i<s.length;i++) v.setUint8(o+i, s.charCodeAt(i)); };
-  w(0,"RIFF"); v.setUint32(4, 36 + total*2, true); w(8,"WAVE"); w(12,"fmt "); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate*2, true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,"data"); v.setUint32(40, total*2, true);
-  let o = 44; for(const c of chunks){ new Int16Array(buf, o, c.length).set(c); o += c.length*2; }
-  return new Blob([buf], {type:"audio/wav"});
-}
-async function makeFromText(text, title, extra){
-  if(!S.key){ toast("設定でOpenAI APIキーを入れてください", 3000); return null; }
-  const sents = textSentences(text);
-  if(!sents.length){ toast("英文が見つかりませんでした"); return null; }
-  if(sents.length > 120){ toast("長すぎます（120文まで）。分けて作ってください", 4000); return null; }
-  const st = $("#txStat"); const say = t=>{ st.textContent = t; };
-  say(`読み上げを作っています… 0/${sents.length}`);
-  const pcm = new Array(sents.length); let done = 0, i = 0;
-  const worker = async ()=>{ while(i < sents.length){ const k = i++; pcm[k] = await ttsPCM(sents[k]); done++; say(`読み上げを作っています… ${done}/${sents.length}`); } };
-  await Promise.all([worker(), worker(), worker(), worker()]);
-  const RATE = 24000, gap = new Int16Array(Math.round(RATE*0.8)), head = new Int16Array(Math.round(RATE*0.3));
-  const chunks = [head], sc = []; let t = head.length / RATE;
-  sents.forEach((en, k)=>{ const d = pcm[k].length / RATE; sc.push({s:Math.round(t*100)/100, e:Math.round((t+d)*100)/100, en}); chunks.push(pcm[k], gap); t += d + gap.length/RATE; });
-  say("和訳しています…");
-  await translate(sc);
-  const blob = wavFrom(chunks, RATE);
-  const nm = (title || (new Date().toLocaleDateString("ja-JP",{month:"long",day:"numeric"}) + " " + (sents.find(x=>!/^(dear|hi|hello|good (morning|afternoon))\b/i.test(x) && x.length > 12) || sents[0]).slice(0, 40))).replace(/[\\/:*?"<>|]/g, " ").trim();
-  const id = await importFiles([new File([blob], nm + ".wav", {type:"audio/wav"})],
-    Object.assign({title: nm, tag: "メール", script: sc, scrVer: 3, jaVer: 2, markers: smartMarks(sc), markVer: 3, silSplit: true, fromText: true}, extra||{}));
-  say(id ? `できました（${sents.length}文・${Math.round(t)}秒）` + (trErr ? "　※和訳が一部できませんでした：" + trErr : "") : "保存できませんでした");
-  return id;
-}
-$("#txMake").onclick = async ()=>{
-  const b = $("#txMake"); if(b.disabled) return; b.disabled = true;
-  try{ const id = await makeFromText($("#txBody").value, $("#txTitle").value.trim()); if(id){ $("#txBody").value = ""; $("#txTitle").value = ""; openItem(id); } }
-  catch(e){ console.warn(e); $("#txStat").textContent = "作れませんでした：" + (e.message||e); }
-  finally{ b.disabled = false; }
-};
-// Googleシート（ファイル → 共有 → ウェブに公開 → CSV）の「日付・タイトル・本文」の行のうち、まだ取り込んでいないものを教材にする
-function parseCSV(t){
-  const rows = []; let row = [], f = "", q = false;
-  for(let i=0;i<t.length;i++){ const c = t[i];
-    if(q){ if(c === '"'){ if(t[i+1] === '"'){ f += '"'; i++; } else q = false; } else f += c; }
-    else if(c === '"') q = true; else if(c === ","){ row.push(f); f = ""; } else if(c === "\n"){ row.push(f); rows.push(row); row = []; f = ""; } else if(c !== "\r") f += c; }
-  if(f || row.length){ row.push(f); rows.push(row); }
-  return rows;
-}
-$("#txSheet").onclick = async ()=>{
-  let url = S.textSheet || "";
-  if(!url){ url = (prompt("Googleシートを「ウェブに公開」（形式：CSV）したときのURLを貼ってください。\n列は A：日付、B：タイトル、C：本文 です。", "") || "").trim(); if(!url) return; S.textSheet = url; saveS(); }
-  const b = $("#txSheet"); if(b.disabled) return; b.disabled = true; const st = $("#txStat");
-  try{
-    st.textContent = "シートを読んでいます…";
-    const r = await fetch(url + (url.includes("?") ? "&" : "?") + "t=" + Date.now()); if(!r.ok) throw new Error("シートを読めません（HTTP " + r.status + "）。URLは設定から変えられます");
-    const rows = parseCSV(await r.text()).filter(x=>x.length >= 3 && /[A-Za-z]/.test(x[2] || ""));
-    const doneKeys = new Set(LS.get("ll_textDone", []));
-    const key = x=>(x[0] + "|" + x[1] + "|" + x[2].length + "|" + x[2].slice(0, 40));
-    const todo = rows.filter(x=>!doneKeys.has(key(x)) && !/^(本文|text|body)$/i.test(x[2].trim()));
-    if(!todo.length){ st.textContent = "新しい教材はありませんでした"; return; }
-    let last = null;
-    for(let n=0;n<todo.length;n++){
-      const x = todo[n]; toast(`教材 ${n+1}/${todo.length} を作っています…`, 4000);
-      const ttl = ((x[0] ? x[0].trim() + " " : "") + (x[1] || "").trim()).trim();
-      const id = await makeFromText(x[2], ttl); if(!id) break;
-      last = id; doneKeys.add(key(x)); LS.set("ll_textDone", [...doneKeys].slice(-500));
-    }
-    if(last){ st.textContent = `${todo.length}件の教材を作りました`; openItem(last); }
-  }catch(e){ console.warn(e); st.textContent = "取り込めませんでした：" + (e.message||e); }
-  finally{ b.disabled = false; }
-};
 
 /* ---------- ポッドキャスト（BBC Global News Podcast） ---------- */
 // 一覧（RSS）はアプリの中で読める。音声は取り込めればそのまま、だめならダウンロードしてから「＋追加」
@@ -1710,8 +1608,7 @@ function carText(k){
 }
 
 /* ---------- 設定 ---------- */
-function loadSetUI(){ $("#sCar").value = S.carText === false ? "0" : "1"; $("#sVmode").value = S.vmode || "push"; $("#sWakeOn").value = S.wakeOn ? "1" : "0"; $("#sWake").value = S.wake || "アプリ"; $("#sKey").value = S.key; $("#sSheet").value = S.textSheet || ""; $("#sGap").value = S.gap; $("#sReps").value = S.reps; $("#bRate").textContent = S.rate.toFixed(2)+"x"; $("#bJa").textContent = S.jaAll ? "全文和訳 表示" : "全文和訳 非表示"; }
-$("#sSheet").onchange = ()=>{ S.textSheet = $("#sSheet").value.trim(); saveS(); toast("保存しました"); };
+function loadSetUI(){ $("#sCar").value = S.carText === false ? "0" : "1"; $("#sVmode").value = S.vmode || "push"; $("#sWakeOn").value = S.wakeOn ? "1" : "0"; $("#sWake").value = S.wake || "アプリ"; $("#sKey").value = S.key; $("#sGap").value = S.gap; $("#sReps").value = S.reps; $("#bRate").textContent = S.rate.toFixed(2)+"x"; $("#bJa").textContent = S.jaAll ? "全文和訳 表示" : "全文和訳 非表示"; }
 $("#sCar").onchange = ()=>{ S.carText = $("#sCar").value === "1"; saveS(); carText(curK); toast("保存しました"); };
 $("#sVmode").onchange = ()=>{ S.vmode = $("#sVmode").value; saveS(); if(S.vmode === "push" && voiceOn) stopVoice(); toast("保存しました"); };
 ["#sWakeOn","#sWake"].forEach(id=>$(id).onchange = ()=>{ S.wakeOn = $("#sWakeOn").value==="1"; S.wake = $("#sWake").value.trim() || "アプリ"; saveS(); toast("保存しました"); });
