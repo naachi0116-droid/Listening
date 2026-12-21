@@ -185,6 +185,8 @@ https://naachi0116-droid.github.io/Listening/loop/
     <label>OpenAI APIキー（スクリプト作成・和訳に使用）</label>
     <input id="sKey" type="password" placeholder="sk-...">
     <p class="small">同じサイトの英作文アプリやながらリスニングに入れたキーがあれば自動で使います。費用はスクリプト作成が音声1分あたり約0.6セント（16分で約10セント）、和訳はほぼ無料です。</p>
+    <label>勉強記録の送り先（GoogleシートのApps ScriptのURL）</label><input id="sSync" placeholder="https://script.google.com/macros/s/.../exec">
+    <button class="btn" id="sSyncNow" type="button" style="width:100%;margin-top:6px">📤 勉強記録を今すぐ送る</button><div id="sSyncStat" class="small"></div>
     <label>ループのあいだの間（秒・0＝止めずにすぐくり返す）</label><input id="sGap" type="number" step="0.1" min="0">
     <label>ループの回数（0＝止めるまで）</label><input id="sReps" type="number" step="1" min="0">
     <label>車の画面に今の文を出す</label>
@@ -615,6 +617,23 @@ setInterval(()=>{ stTick(); }, 1000);
 setInterval(()=>{ LS.set("ll_study", ST); }, 15000);
 au.addEventListener("pause", ()=>{ stTick(); LS.set("ll_study", ST); });
 addEventListener("pagehide", ()=>{ stTick(); LS.set("ll_study", ST); });
+/* 勉強記録を Googleシートに送る（直近14日分を日ごとに上書き）。Claude がそれを読んで週の表を作る */
+let syncSig = "", syncT = 0;
+async function syncStudy(force){
+  if(!S.syncUrl) return;
+  const days = [];
+  for(let i=13;i>=0;i--){ const d = new Date(); d.setDate(d.getDate()-i); const k = dayKey(d), lg = ST.log[k] || {};
+    const fs = Object.values(lg).filter(f=>f.sec >= 30 || f.reps).sort((a,b)=>b.sec-a.sec);
+    days.push({date:k, min:Math.round((ST.days[k]||0)/60), reps:fs.reduce((a,f)=>a+(f.reps||0),0), files:fs.map(f=>`${f.t||""}（${Math.round(f.sec/60)}分${f.reps ? "×" + f.reps : ""}）`).join(" / ")}); }
+  const body = JSON.stringify({app:"loop", days}), sig = body;
+  if(!force && (sig === syncSig || Date.now() - syncT < 5*60*1000)) return;
+  try{ await fetch(S.syncUrl, {method:"POST", mode:"no-cors", headers:{"Content-Type":"text/plain"}, body}); syncSig = sig; syncT = Date.now();
+    const el = $("#sSyncStat"); if(el) el.textContent = "送りました：" + new Date().toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"}); return true; }
+  catch(e){ const el = $("#sSyncStat"); if(el) el.textContent = "送れませんでした：" + (e.message||e); return false; }
+}
+au.addEventListener("pause", ()=>setTimeout(()=>syncStudy(), 1500));
+setInterval(()=>syncStudy(), 10*60*1000);
+addEventListener("load", ()=>setTimeout(()=>syncStudy(true), 4000));
 function countRep(){ if(!cur) return; const k = dayKey(), d = ST.log[k] = ST.log[k] || {}; const f = d[cur.id] = d[cur.id] || {sec:0, reps:0}; f.reps++; f.t = numFirst(cur.title); }
 /* ---------- 期間を選んで一覧表（SNS・動画用） ---------- */
 function reportData(from, to){
@@ -1720,7 +1739,9 @@ function carText(k){
 }
 
 /* ---------- 設定 ---------- */
-function loadSetUI(){ $("#sCar").value = S.carText === false ? "0" : "1"; $("#sVmode").value = S.vmode || "push"; $("#sWakeOn").value = S.wakeOn ? "1" : "0"; $("#sWake").value = S.wake || "アプリ"; $("#sKey").value = S.key; $("#sGap").value = S.gap; $("#sReps").value = S.reps; $("#bRate").textContent = S.rate.toFixed(2)+"x"; $("#bJa").textContent = S.jaAll ? "全文和訳 表示" : "全文和訳 非表示"; }
+function loadSetUI(){ $("#sCar").value = S.carText === false ? "0" : "1"; $("#sVmode").value = S.vmode || "push"; $("#sWakeOn").value = S.wakeOn ? "1" : "0"; $("#sWake").value = S.wake || "アプリ"; $("#sKey").value = S.key; $("#sSync").value = S.syncUrl || ""; $("#sGap").value = S.gap; $("#sReps").value = S.reps; $("#bRate").textContent = S.rate.toFixed(2)+"x"; $("#bJa").textContent = S.jaAll ? "全文和訳 表示" : "全文和訳 非表示"; }
+$("#sSync").onchange = ()=>{ S.syncUrl = $("#sSync").value.trim(); saveS(); toast("保存しました"); syncStudy(true); };
+$("#sSyncNow").onclick = async ()=>{ if(!S.syncUrl){ toast("先に送り先のURLを入れてください"); return; } stTick(); await syncStudy(true); };
 $("#sCar").onchange = ()=>{ S.carText = $("#sCar").value === "1"; saveS(); carText(curK); toast("保存しました"); };
 $("#sVmode").onchange = ()=>{ S.vmode = $("#sVmode").value; saveS(); if(S.vmode === "push" && voiceOn) stopVoice(); toast("保存しました"); };
 ["#sWakeOn","#sWake"].forEach(id=>$(id).onchange = ()=>{ S.wakeOn = $("#sWakeOn").value==="1"; S.wake = $("#sWake").value.trim() || "アプリ"; saveS(); toast("保存しました"); });
