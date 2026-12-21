@@ -78,7 +78,7 @@
 
 <!-- ===== ライブラリ ===== -->
 <section id="lib" class="on">
-  <div class="card"><div id="studyCard"></div><button class="btn" id="repBtn" type="button" style="width:100%;margin-top:10px">📋 期間を選んで一覧表を出す（SNS・動画用）</button><div id="repBox" style="display:none"></div></div>
+  <div class="card"><div id="studyCard"></div><button class="btn" id="repBtn" type="button" style="width:100%;margin-top:10px">📋 期間を選んで一覧表を出す（SNS・動画用）</button><div id="repBox" style="display:none"></div><button class="btn pri" id="ytBtn" type="button" style="width:100%;margin-top:8px">🎬 YouTube用「今週の記録」画像を作る</button><div id="ytBox" style="display:none"></div></div>
   <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>📻 ポッドキャスト</b></div>
     <div style="display:flex;gap:6px;margin-top:8px"><button class="btn" id="podBtn1" type="button" style="flex:1">🌱 6 Minute English<br><span class="small">B1〜B2・ゆっくり</span></button><button class="btn" id="podBtn" type="button" style="flex:1">📰 Global News<br><span class="small">B2〜C1・ニュース</span></button></div><div id="podList"></div></div>
   <div class="card">
@@ -685,6 +685,116 @@ function openReport(){
   };
   go();
 }
+/* ---------- YouTube用「今週の記録」（1920×1080 の横長画像） ----------
+   月〜日の1週間。リスニングはアプリの記録から自動。スピーキング時間・登録文数・使えた一言・詰まった一言は手で入れる（週ごとに保存） */
+const YT = LS.get("ll_yt", {start:"", weeks:{}});
+function monday(d){ d = new Date(d); d.setHours(12,0,0,0); d.setDate(d.getDate() - ((d.getDay()+6)%7)); return d; }
+function ytWeekNo(mon){
+  let st = YT.start;
+  if(!st){ const ks = Object.keys(ST.days).filter(k=>ST.days[k] >= 60).sort(); st = ks.length ? dayKey(monday(new Date(ks[0] + "T12:00"))) : dayKey(monday(new Date())); }
+  return Math.max(1, Math.round((mon - new Date(st + "T12:00")) / (7*864e5)) + 1);
+}
+function ytData(mon){
+  const sun = new Date(mon); sun.setDate(sun.getDate()+6);
+  const r = reportData(dayKey(mon), dayKey(sun));
+  const pm = new Date(mon); pm.setDate(pm.getDate()-7); const ps = new Date(pm); ps.setDate(ps.getDate()+6);
+  const prev = reportData(dayKey(pm), dayKey(ps)).total;
+  let cum = 0; for(const k in ST.days) if(k <= dayKey(sun)) cum += ST.days[k];
+  let streak = 0; for(let d = new Date(sun); ; d.setDate(d.getDate()-1)){ if((ST.days[dayKey(d)]||0) >= 60) streak++; else if(dayKey(d) < dayKey(new Date())) break; if(streak > 999) break; }
+  return {r, sun, prev, cum, streak, no: ytWeekNo(mon), m: YT.weeks[dayKey(mon)] || {}};
+}
+function rrect(g, x, y, w, h, rad){ g.beginPath(); g.moveTo(x+rad, y); g.arcTo(x+w, y, x+w, y+h, rad); g.arcTo(x+w, y+h, x, y+h, rad); g.arcTo(x, y+h, x, y, rad); g.arcTo(x, y, x+w, y, rad); g.closePath(); }
+function wrapT(g, t, w, x, y, lh, max){ const ws = (t||"").split(/(\s+)/); let line = "", n = 0;
+  for(const p of ws){ const tt = line + p; if(g.measureText(tt).width > w && line.trim()){ if(n === max - 1){ g.fillText(fitT(g, line + p, w), x, y + n*lh); return; } g.fillText(line.trim(), x, y + n*lh); n++; line = p.trimStart(); } else line = tt; }
+  if(line.trim()) g.fillText(fitT(g, line.trim(), w), x, y + n*lh); }
+function fitT(g, t, w){ t = t || ""; if(g.measureText(t).width <= w) return t; while(t.length > 2 && g.measureText(t + "…").width > w) t = t.slice(0, -1); return t + "…"; }
+function ytCanvas(mon){
+  const D = ytData(mon), r = D.r, m = D.m, W = 1920, H = 1080, c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d");
+  const F = (w, sz)=>`${w} ${sz}px "Noto Sans JP","Hiragino Sans",sans-serif`;
+  const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, "#0f1b2d"); bg.addColorStop(1, "#14283f"); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  // 見出し
+  g.fillStyle = "#ffd23f"; g.font = F("bold", 44); g.fillText(`WEEK ${D.no}`, 80, 105);
+  g.fillStyle = "#ffffff"; g.font = F("bold", 64); g.fillText("今週の英語学習記録", 300, 108);
+  const md = d=>`${d.getMonth()+1}/${d.getDate()}`;
+  g.fillStyle = "#9fb3c8"; g.font = F("", 38); g.textAlign = "right"; g.fillText(`${mon.getFullYear()}  ${md(mon)} 〜 ${md(D.sun)}`, W - 80, 105); g.textAlign = "left";
+  // 左：大きい数字
+  const card = (x, y, w, h)=>{ g.fillStyle = "rgba(255,255,255,0.06)"; rrect(g, x, y, w, h, 28); g.fill(); };
+  card(80, 160, 620, 400);
+  g.fillStyle = "#9fb3c8"; g.font = F("bold", 36); g.fillText("🎧 リスニング（今週）", 120, 230);
+  g.fillStyle = "#4fd1ff"; g.font = F("bold", 110); g.fillText(fmtT(r.total), 115, 365);
+  const diff = r.total - D.prev, dm = Math.round(Math.abs(diff)/60);
+  g.font = F("bold", 36); const ongoing = dayKey(D.sun) >= dayKey();
+  if(ongoing){ g.fillStyle = "#9fb3c8"; g.fillText(`先週は ${fmtT(D.prev)}`, 120, 435); }
+  else if(D.prev || r.total){ g.fillStyle = diff >= 0 ? "#7ee787" : "#ff8a80"; g.fillText(`先週より ${diff >= 0 ? "▲" : "▼"} ${dm >= 60 ? fmtT(Math.abs(diff)) : dm + "分"}`, 120, 435); }
+  g.fillStyle = "#e8eef4"; g.font = F("", 34);
+  g.fillText(`勉強した日 ${r.active} / 7日　　1日平均 ${fmtT(r.total/7)}`, 120, 510);
+  card(80, 590, 300, 190); card(400, 590, 300, 190);
+  g.fillStyle = "#9fb3c8"; g.font = F("bold", 30); g.fillText("累計", 115, 645); g.fillText("連続", 435, 645);
+  g.fillStyle = "#ffffff"; g.font = F("bold", 56); g.fillText(D.cum >= 3600 ? (D.cum/3600).toFixed(1) + "時間" : fmtT(D.cum), 115, 730); g.fillText(`${D.streak}日`, 435, 730);
+  // スピーキング（手入力があれば）
+  if(m.speak || m.sent){
+    card(80, 810, 620, 190);
+    g.fillStyle = "#9fb3c8"; g.font = F("bold", 32); g.fillText("🗣 スピーキング（ChatGPT）", 115, 865);
+    g.fillStyle = "#ffffff"; g.font = F("bold", 52); g.fillText((m.speak ? fmtT(m.speak*60) : "") + (m.sent ? `　登録 ${m.sent}文` : ""), 115, 950);
+  }
+  // 右上：毎日の棒グラフ
+  card(740, 160, 1100, 520);
+  g.fillStyle = "#9fb3c8"; g.font = F("bold", 34); g.fillText("毎日のリスニング時間", 780, 225);
+  const mx = Math.max(1800, ...r.days.map(x=>x.sec)), base = 610, top = 300, bw = 100, gap = (1100 - 80 - bw*7) / 6;
+  r.days.forEach((x, i)=>{
+    const bx = 780 + i*(bw + gap), h = Math.round((base - top) * x.sec / mx), today = x.k === dayKey();
+    g.fillStyle = "rgba(255,255,255,0.08)"; rrect(g, bx, top, bw, base - top, 16); g.fill();
+    if(h > 0){ const gr = g.createLinearGradient(0, base - h, 0, base); gr.addColorStop(0, today ? "#ffd23f" : "#4fd1ff"); gr.addColorStop(1, today ? "#f0a500" : "#2b7fd6"); g.fillStyle = gr; rrect(g, bx, base - h, bw, h, 16); g.fill(); }
+    g.textAlign = "center"; g.fillStyle = "#ffffff"; g.font = F("bold", 30);
+    g.fillText(x.sec >= 60 ? (x.sec >= 3600 ? (x.sec/3600).toFixed(1) + "h" : Math.round(x.sec/60) + "分") : "－", bx + bw/2, Math.max(top - 14, base - h - 14));
+    g.fillStyle = "#9fb3c8"; g.font = F("", 30); g.fillText(["月","火","水","木","金","土","日"][i], bx + bw/2, base + 45);
+    g.textAlign = "left";
+  });
+  // 右下：聞いた教材＋一言
+  card(740, 710, 1100, 290);
+  const hasWords = m.ok || m.ng;
+  const fx = 780, fw = hasWords ? 500 : 1020;
+  g.fillStyle = "#9fb3c8"; g.font = F("bold", 32); g.fillText("聞いた教材", fx, 765);
+  g.font = F("", 30);
+  r.files.slice(0, 4).forEach((f, i)=>{ const y = 820 + i*48; g.fillStyle = "#e8eef4"; const tail = `  ${fmtT(f.sec)}` + (f.reps ? ` ×${f.reps}` : "");
+    g.fillText(fitT(g, (f.t||"").replace(/\.(mp3|m4a|mp4|wav)$/i, ""), fw - g.measureText(tail).width - 10), fx, y); g.fillStyle = "#4fd1ff"; g.textAlign = "right"; g.fillText(tail, fx + fw, y); g.textAlign = "left"; });
+  if(!r.files.length){ g.fillStyle = "#9fb3c8"; g.fillText("（記録なし）", fx, 820); }
+  if(hasWords){
+    const wx = 1320, ww = 480;
+    if(m.ok){ g.fillStyle = "#7ee787"; g.font = F("bold", 30); g.fillText("✅ 言えた一言", wx, 765); g.fillStyle = "#ffffff"; g.font = F("", 32); wrapT(g, m.ok, ww, wx, 812, 40, m.ng ? 1 : 3); }
+    if(m.ng){ const y0 = m.ok ? 880 : 765; g.fillStyle = "#ff8a80"; g.font = F("bold", 30); g.fillText("😣 言えなかった一言", wx, y0); g.fillStyle = "#ffffff"; g.font = F("", 32); wrapT(g, m.ng, ww, wx, y0 + 47, 40, 2); }
+  }
+  g.fillStyle = "rgba(255,255,255,0.35)"; g.font = F("", 24); g.textAlign = "right"; g.fillText("自作アプリ「ループリスニング」で記録", W - 80, 1050); g.textAlign = "left";
+  return c;
+}
+let ytMon = monday(new Date());
+function openYT(){
+  const box = $("#ytBox"); box.style.display = "block";
+  const k = dayKey(ytMon), m = YT.weeks[k] || {};
+  box.innerHTML = `<div style="display:flex;gap:6px;align-items:center;margin-top:8px"><button class="btn" type="button" id="ytPrev">◀</button><b id="ytWk" style="flex:1;text-align:center"></b><button class="btn" type="button" id="ytNext">▶</button></div>
+    <img id="ytImg" style="width:100%;border-radius:10px;margin-top:8px;border:1px solid var(--line)">
+    <p class="small" style="margin:8px 0 4px">ここは手で入れる分です（入れなければ画像に出ません）</p>
+    <div style="display:flex;gap:6px"><input id="ytSpeak" type="number" inputmode="numeric" placeholder="スピーキング（分）" value="${m.speak||""}" style="flex:1"><input id="ytSent" type="number" inputmode="numeric" placeholder="登録した文の数（累計）" value="${m.sent||""}" style="flex:1"></div>
+    <input id="ytOk" placeholder="言えた一言（例：How many grams is this?）" value="${esc(m.ok||"")}" style="margin-top:6px">
+    <input id="ytNg" placeholder="言えなかった一言" value="${esc(m.ng||"")}" style="margin-top:6px">
+    <div style="display:flex;gap:6px;margin-top:8px"><button class="btn pri" type="button" id="ytSave" style="flex:1">🖼 画像を保存・共有</button></div>
+    <p class="small" style="margin-top:6px">「WEEK」の数え始め：<input id="ytStart" type="date" value="${YT.start||""}" style="width:auto">（空なら最初に勉強した週が WEEK 1）</p>`;
+  const draw = ()=>{ const mon = ytMon, sun = new Date(mon); sun.setDate(sun.getDate()+6);
+    $("#ytWk").textContent = `WEEK ${ytWeekNo(mon)}（${mon.getMonth()+1}/${mon.getDate()}〜${sun.getMonth()+1}/${sun.getDate()}）`;
+    $("#ytImg").src = ytCanvas(mon).toDataURL("image/jpeg", 0.85); };
+  const save = ()=>{ YT.weeks[dayKey(ytMon)] = {speak: +$("#ytSpeak").value || 0, sent: +$("#ytSent").value || 0, ok: $("#ytOk").value.trim(), ng: $("#ytNg").value.trim()}; YT.start = $("#ytStart").value || ""; LS.set("ll_yt", YT); draw(); };
+  ["ytSpeak","ytSent","ytOk","ytNg","ytStart"].forEach(id=>$("#"+id).onchange = save);
+  $("#ytPrev").onclick = ()=>{ save(); ytMon.setDate(ytMon.getDate()-7); openYT(); };
+  $("#ytNext").onclick = ()=>{ save(); ytMon.setDate(ytMon.getDate()+7); openYT(); };
+  $("#ytSave").onclick = async ()=>{
+    save(); const cv = ytCanvas(ytMon); const blob = await new Promise(r=>cv.toBlob(r, "image/png"));
+    const file = new File([blob], `week${ytWeekNo(ytMon)}_${dayKey(ytMon)}.png`, {type:"image/png"});
+    try{ if(navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file], title:"今週の英語学習記録"}); return; } }catch(e){ if(e.name === "AbortError") return; }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file.name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 2000); toast("画像を保存しました");
+  };
+  draw();
+}
+$("#ytBtn").onclick = ()=>{ const b = $("#ytBox"); if(b.style.display === "block"){ b.style.display = "none"; return; } openYT(); };
 function fmtT(sec){ sec = Math.round(sec||0); const h = Math.floor(sec/3600), m = Math.floor(sec%3600/60); return h ? `${h}時間${m}分` : `${m}分`; }
 function renderStudy(){
   const el = $("#studyCard"); if(!el) return;
