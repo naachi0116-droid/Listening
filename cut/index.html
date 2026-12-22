@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>動画カット</title>
+<meta name="theme-color" content="#c2410c">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#0f1115;--card:#1a1e25;--line:#2c323c;--tx:#e8eef4;--sub:#9aa7b4;--ac:#ff7a3d;--in:#3ddc84;--out:#ff5a5a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;-webkit-tap-highlight-color:transparent}
+header{padding:12px 14px 4px;display:flex;align-items:center;justify-content:space-between}
+h1{font-size:19px;margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:10px 12px;padding:12px}
+.btn{background:#262c35;color:var(--tx);border:1px solid var(--line);border-radius:12px;padding:12px 10px;font-size:16px;cursor:pointer}
+.btn:active{transform:scale(.97)}
+.btn.pri{background:var(--ac);border-color:var(--ac);color:#111;font-weight:700}
+.btn:disabled{opacity:.45}
+.row{display:flex;gap:8px;align-items:center}
+.small{font-size:13px;color:var(--sub)}
+video{width:100%;max-height:52vh;background:#000;border-radius:10px;display:block}
+#time{font-variant-numeric:tabular-nums;font-size:22px;font-weight:700;text-align:center;margin:8px 0 4px}
+#stripWrap{position:relative;margin-top:6px}
+#strip{overflow-x:scroll;overflow-y:hidden;height:86px;border-radius:10px;background:#000;scrollbar-width:none;touch-action:pan-x}
+#strip::-webkit-scrollbar{display:none}
+#track{position:relative;height:86px}
+.tile{position:absolute;top:6px;height:74px;background:#222 center/cover no-repeat;border-right:1px solid #000}
+#sel{position:absolute;z-index:2;top:0;height:86px;background:rgba(255,122,61,.28);border-left:4px solid var(--in);border-right:4px solid var(--out);pointer-events:none;display:none}
+#head{position:absolute;left:50%;top:-6px;bottom:-6px;width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 6px #000;pointer-events:none;border-radius:2px}
+.ticks{position:relative;height:18px;font-size:11px;color:var(--sub)}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.inb{border-color:var(--in)!important}.outb{border-color:var(--out)!important}
+#range{text-align:center;margin-top:8px;font-size:15px}
+#prog{height:8px;background:#000;border-radius:5px;overflow:hidden;margin-top:8px;display:none}
+#prog div{height:100%;width:0;background:var(--ac)}
+#drop{border:2px dashed var(--line);border-radius:14px;padding:28px 12px;text-align:center}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#000c;color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;display:none;max-width:90vw;z-index:9}
+</style>
+</head>
+<body>
+<header><h1>✂ 動画カット</h1><span class="small" id="fname"></span></header>
+
+<div class="card" id="pick">
+  <label id="drop"><div style="font-size:40px">🎬</div><b>動画を選ぶ</b><div class="small" style="margin-top:6px">mp4 / mov（スマホやGoProの動画）</div>
+  <input type="file" id="file" accept="video/*,.mp4,.mov,.m4v" style="display:none"></label>
+</div>
+
+<div id="ed" style="display:none">
+  <div class="card">
+    <video id="v" playsinline preload="auto"></video>
+    <div id="time">0:00.0</div>
+    <div id="stripWrap"><div id="strip"><div id="track"><div id="sel"></div></div></div><div id="head"></div></div>
+    <div class="row" style="justify-content:space-between;margin-top:4px">
+      <span class="small">↔ 横にスクロールして場所を探す</span>
+      <span class="row" style="gap:6px"><button class="btn" id="zOut" style="padding:6px 12px">－</button><button class="btn" id="zIn" style="padding:6px 12px">＋</button></span>
+    </div>
+    <div class="g4">
+      <button class="btn" id="m1">−1秒</button><button class="btn" id="mf">−0.1</button><button class="btn" id="pf">+0.1</button><button class="btn" id="p1">+1秒</button>
+    </div>
+    <div class="g2">
+      <button class="btn inb" id="setIn">⏵ ここから</button>
+      <button class="btn outb" id="setOut">ここまで ⏴</button>
+    </div>
+    <div id="range" class="small">「ここから」と「ここまで」を決めてください</div>
+    <div class="g2">
+      <button class="btn" id="play">▶ 再生</button>
+      <button class="btn" id="prev" disabled>👀 範囲だけ再生</button>
+    </div>
+    <button class="btn pri" id="cut" style="width:100%;margin-top:10px" disabled>✂ 切り取って保存</button>
+    <div id="prog"><div></div></div>
+    <div id="stat" class="small" style="margin-top:6px"></div>
+  </div>
+  <div class="card small">
+    ・画質はそのまま（作り直さず、元のデータをそのまま切り出します）なので、すぐ終わります。<br>
+    ・始まりは、その少し前の「区切りの良いコマ」（キーフレーム）からになることがあります（ふつう1秒以内）。<br>
+    ・<button class="btn" id="other" style="padding:6px 10px;font-size:14px">別の動画を選ぶ</button>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script src="mp4box.min.js"></script>
+<script>
+const $ = s=>document.querySelector(s);
+const v = $("#v"), strip = $("#strip"), track = $("#track");
+let file = null, dur = 0, pps = 8, inT = null, outT = null, url = "", tiles = [], thumbQ = [], thumbBusy = false, tv = null, follow = false, previewEnd = null;
+const toast = (t, ms)=>{ const el = $("#toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(()=>el.style.display = "none", ms || 2500); };
+const fmt = (t, d)=>{ t = Math.max(0, t||0); const m = Math.floor(t/60), s = t - m*60; return m + ":" + (d === 0 ? String(Math.floor(s)).padStart(2,"0") : s.toFixed(1).padStart(4,"0")); };
+const half = ()=>strip.clientWidth / 2;
+
+$("#file").onchange = e=>{ const f = e.target.files[0]; if(f) openFile(f); e.target.value = ""; };
+$("#other").onclick = ()=>$("#file").click();
+
+function openFile(f){
+  file = f; inT = outT = null; previewEnd = null;
+  if(url) URL.revokeObjectURL(url); url = URL.createObjectURL(f);
+  $("#fname").textContent = f.name + "（" + (f.size/1048576).toFixed(0) + "MB）";
+  $("#pick").style.display = "none"; $("#ed").style.display = "block";
+  v.src = url; v.load();
+  v.onloadedmetadata = ()=>{ dur = v.duration || 0; pps = Math.max(2, Math.min(40, 1600 / Math.max(1, dur))); build(); upd(); };
+  v.onerror = ()=>toast("この動画はスマホで再生できない形式のようです", 5000);
+}
+
+/* ---- 横にスクロールできるコマ送りの帯 ---- */
+function build(){
+  const sx = strip.scrollLeft, t0 = sx ? sx / (track._pps || pps) : v.currentTime;
+  track.querySelectorAll(".tile,.tk").forEach(e=>e.remove());
+  const w = dur * pps, h = half();
+  track.style.width = (w + h*2) + "px"; track._pps = pps;
+  const tw = 64, step = tw / pps; tiles = []; thumbQ = [];
+  for(let t = 0; t < dur; t += step){
+    const d = document.createElement("div"); d.className = "tile"; d.style.left = (h + t*pps) + "px"; d.style.width = Math.min(tw, (dur - t) * pps) + "px";
+    d._t = Math.min(dur - 0.05, t + step/2); track.appendChild(d); tiles.push(d);
+  }
+  io.disconnect(); tiles.forEach(d=>io.observe(d));
+  // 目盛り
+  const every = [1,2,5,10,15,30,60,120,300,600].find(x=>x*pps >= 70) || 1200;
+  for(let t = 0; t <= dur; t += every){ const k = document.createElement("div"); k.className = "tk"; k.textContent = fmt(t, 0);
+    k.style.cssText = `position:absolute;left:${h + t*pps + 3}px;bottom:2px;font-size:11px;color:#fff;text-shadow:0 0 3px #000;pointer-events:none`; track.appendChild(k); }
+  strip.scrollLeft = t0 * pps; drawSel();
+}
+const io = new IntersectionObserver(es=>{ for(const e of es) if(e.isIntersecting && !e.target._done && !e.target._q){ e.target._q = true; thumbQ.unshift(e.target); } runThumbs(); }, {root: strip, rootMargin: "0px 400px"});
+async function runThumbs(){
+  if(thumbBusy) return; thumbBusy = true;
+  if(!tv){ tv = document.createElement("video"); tv.muted = true; tv.playsInline = true; tv.preload = "auto"; }
+  if(tv.src !== url){ tv.src = url; await new Promise(r=>{ tv.onloadeddata = r; tv.onerror = r; }); }
+  const cv = document.createElement("canvas"), g = cv.getContext("2d");
+  while(thumbQ.length){
+    const d = thumbQ.shift(); if(d._done || !d.isConnected) continue;
+    await new Promise(r=>{ const done = ()=>{ tv.removeEventListener("seeked", done); r(); }; tv.addEventListener("seeked", done); tv.currentTime = d._t; setTimeout(done, 1500); });
+    const vw = tv.videoWidth || 160, vh = tv.videoHeight || 90; cv.height = 74; cv.width = Math.round(74 * vw / vh);
+    try{ g.drawImage(tv, 0, 0, cv.width, cv.height); d.style.backgroundImage = `url(${cv.toDataURL("image/jpeg", 0.6)})`; }catch(e){}
+    d._done = true;
+  }
+  thumbBusy = false;
+}
+let seekRaf = 0;
+strip.addEventListener("scroll", ()=>{
+  if(follow) return;
+  if(!v.paused && !previewEnd){ v.pause(); }
+  cancelAnimationFrame(seekRaf);
+  seekRaf = requestAnimationFrame(()=>{ const t = Math.max(0, Math.min(dur, strip.scrollLeft / pps)); if(Math.abs(v.currentTime - t) > 0.02) v.currentTime = t; upd(true); });
+});
+function followTo(t){ follow = true; strip.scrollLeft = t * pps; requestAnimationFrame(()=>follow = false); }
+v.addEventListener("timeupdate", ()=>{ if(!v.paused) followTo(v.currentTime); if(previewEnd !== null && v.currentTime >= previewEnd){ v.pause(); previewEnd = null; } upd(); });
+v.addEventListener("seeked", ()=>upd());
+v.addEventListener("play", ()=>$("#play").textContent = "⏸ 止める");
+v.addEventListener("pause", ()=>{ $("#play").textContent = "▶ 再生"; previewEnd = null; });
+(function loop(){ if(!v.paused) followTo(v.currentTime); requestAnimationFrame(loop); })();
+
+function cur(){ return strip.scrollLeft / pps; }
+function upd(fromScroll){
+  const t = fromScroll ? cur() : v.currentTime;
+  $("#time").textContent = fmt(t) + " / " + fmt(dur, 0);
+  const ok = inT !== null && outT !== null && outT > inT;
+  $("#range").innerHTML = (inT === null && outT === null) ? "「ここから」と「ここまで」を決めてください"
+    : `<span style="color:var(--in)">${inT === null ? "－" : fmt(inT)}</span> 〜 <span style="color:var(--out)">${outT === null ? "－" : fmt(outT)}</span>` + (ok ? `　<b>（${fmt(outT - inT)}）</b>` : (inT !== null && outT !== null ? "　⚠ 終わりが始まりより前です" : ""));
+  $("#cut").disabled = !ok; $("#prev").disabled = !ok;
+}
+function drawSel(){
+  const s = $("#sel"); if(inT === null && outT === null){ s.style.display = "none"; return; }
+  const a = inT ?? 0, b = outT ?? dur, h = half();
+  s.style.display = "block"; s.style.left = (h + a*pps) + "px"; s.style.width = Math.max(0, (b - a) * pps) + "px";
+  s.style.borderLeftColor = inT === null ? "transparent" : ""; s.style.borderRightColor = outT === null ? "transparent" : "";
+}
+function seekBy(d){ v.pause(); const t = Math.max(0, Math.min(dur, v.currentTime + d)); v.currentTime = t; followTo(t); upd(); }
+$("#m1").onclick = ()=>seekBy(-1); $("#p1").onclick = ()=>seekBy(1); $("#mf").onclick = ()=>seekBy(-0.1); $("#pf").onclick = ()=>seekBy(0.1);
+$("#setIn").onclick = ()=>{ inT = v.currentTime; if(outT !== null && outT <= inT) outT = null; drawSel(); upd(); toast("ここから：" + fmt(inT)); };
+$("#setOut").onclick = ()=>{ outT = v.currentTime; if(inT !== null && inT >= outT) inT = null; drawSel(); upd(); toast("ここまで：" + fmt(outT)); };
+$("#play").onclick = ()=>{ if(v.paused){ previewEnd = null; v.play(); } else v.pause(); };
+$("#prev").onclick = ()=>{ v.currentTime = inT; followTo(inT); previewEnd = outT; v.play(); };
+$("#zIn").onclick = ()=>{ pps = Math.min(200, pps * 2); build(); };
+$("#zOut").onclick = ()=>{ pps = Math.max(0.05, pps / 2); build(); };
+
+/* ---- 切り取り（mp4box で、元のデータをそのまま並べ直す） ---- */
+async function readInfo(f){
+  const mp = MP4Box.createFile(); let info = null, err = null;
+  mp.onReady = i=>{ info = i; }; mp.onError = e=>{ err = e; };
+  let pos = 0; const CH = 8*1024*1024;
+  while(!info && !err && pos < f.size){
+    const buf = await f.slice(pos, pos + CH).arrayBuffer(); buf.fileStart = pos;
+    const nx = mp.appendBuffer(buf); pos = (nx && nx > pos) ? nx : pos + CH;
+  }
+  if(!info) throw new Error(err || "動画の中身を読めませんでした（mp4 / mov のみ対応）");
+  return {mp, info};
+}
+// mov の音声（QuickTime の古い書き方）は中の esds を読めないことがあるので、自分で探す
+async function findEsds(en){
+  try{ const u = new Uint8Array(await file.slice(en.start, en.start + en.size).arrayBuffer());
+    for(let i=8;i<u.length-4;i++) if(u[i]===0x65 && u[i+1]===0x73 && u[i+2]===0x64 && u[i+3]===0x73){
+      const sz = (u[i-4]<<24 | u[i-3]<<16 | u[i-2]<<8 | u[i-1]) >>> 0;
+      return BoxParser.parseOneBox(new MP4BoxStream(u.slice(i-4, i-4+sz).buffer), false).box; } }catch(e){ console.warn(e); }
+  return null;
+}
+$("#cut").onclick = async ()=>{
+  const b = $("#cut"); if(b.disabled) return; b.disabled = true; v.pause();
+  const P = $("#prog"), bar = P.firstElementChild, st = $("#stat"); P.style.display = "block"; bar.style.width = "0";
+  try{
+    st.textContent = "動画を調べています…";
+    const {mp, info} = await readInfo(file);
+    const vt = info.videoTracks[0]; if(!vt) throw new Error("映像が入っていません");
+    const vtrak = mp.getTrackById(vt.id), vts = vtrak.mdia.mdhd.timescale, vs = vtrak.samples;
+    // 映像：始まりより前の一番近いキーフレームから
+    const ctsOf = s=>s.cts / vts;
+    let k0 = 0; for(let i=0;i<vs.length;i++){ if(vs[i].is_sync && ctsOf(vs[i]) <= inT + 0.001) k0 = i; if(ctsOf(vs[i]) > inT) break; }
+    const realIn = vs[k0].dts / vts;
+    const out = MP4Box.createFile();
+    const plan = [];
+    for(const tr of info.tracks){
+      const trak = mp.getTrackById(tr.id), ts = trak.mdia.mdhd.timescale, en = trak.mdia.minf.stbl.stsd.entries[0], hd = trak.mdia.hdlr.handler;
+      if(hd !== "vide" && hd !== "soun") continue;
+      let opt;
+      if(hd === "vide") opt = {type: en.type, timescale: ts, width: tr.video.width, height: tr.video.height, hdlr: "vide", name: "video", description: en.avcC || en.hvcC || en.av1C || en.vpcC, media_duration: 0};
+      else opt = {type: en.type || "mp4a", timescale: ts, samplerate: tr.audio.sample_rate, channel_count: tr.audio.channel_count, samplesize: 16, hdlr: "soun", name: "audio", description: en.esds, media_duration: 0};
+      if(hd === "soun" && !opt.description) opt.description = await findEsds(en);
+      if(!opt.description) { if(hd === "vide") throw new Error("この映像の形式（" + en.type + "）には対応していません"); else continue; }
+      const id = out.addTrack(opt);
+      const nt = out.moov.traks[out.moov.traks.length - 1]; if(trak.tkhd.matrix) nt.tkhd.matrix = trak.tkhd.matrix;
+      const sm = trak.samples, a = realIn * ts, e = outT * ts;
+      let i0 = hd === "vide" ? k0 : sm.findIndex(s=>s.cts >= a); if(i0 < 0) continue;
+      let i1 = i0; while(i1 < sm.length && sm[i1].dts < e) i1++;
+      plan.push({id, sm, i0, i1, base: sm[i0].dts});
+    }
+    const total = plan.reduce((x, p)=>x + p.sm.slice(p.i0, p.i1).reduce((y, s)=>y + s.size, 0), 0);
+    if(total > 1.6 * 1024 * 1024 * 1024) throw new Error("切り取る部分が大きすぎます（約" + (total/1048576|0) + "MB）。短くしてください");
+    let done = 0;
+    st.textContent = "切り取っています…";
+    // ファイルの並び順どおりに読む（映像と音声を交互に）
+    const all = []; plan.forEach(p=>{ for(let i=p.i0;i<p.i1;i++) all.push({p, s:p.sm[i]}); });
+    all.sort((x, y)=>x.s.offset - y.s.offset);
+    for(let q=0; q<all.length;){
+      let r = q, end = all[q].s.offset + all[q].s.size;
+      while(r+1 < all.length && all[r+1].s.offset === end && end - all[q].s.offset < 8*1024*1024){ r++; end += all[r].s.size; }
+      const buf = new Uint8Array(await file.slice(all[q].s.offset, end).arrayBuffer());
+      for(let z=q; z<=r; z++){ const {p, s} = all[z], o = s.offset - all[q].s.offset;
+        out.addSample(p.id, buf.slice(o, o + s.size), {duration: s.duration, dts: s.dts - p.base, cts: s.cts - p.base, is_sync: s.is_sync}); done += s.size; }
+      q = r + 1; bar.style.width = (100 * done / total).toFixed(1) + "%";
+      await new Promise(r=>setTimeout(r, 0));
+    }
+    st.textContent = "保存しています…";
+    const blob = new Blob([out.getBuffer()], {type: "video/mp4"});
+    const base = file.name.replace(/\.[^.]+$/, ""), nm = `${base}_${fmt(realIn,0).replace(":","m")}s-${fmt(outT,0).replace(":","m")}s.mp4`;
+    const f2 = new File([blob], nm, {type: "video/mp4"});
+    let shared = false;
+    try{ if(navigator.canShare && navigator.canShare({files:[f2]})){ await navigator.share({files:[f2], title: nm}); shared = true; } }catch(e){ if(e.name === "AbortError") shared = true; }
+    if(!shared){ const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nm; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+    st.textContent = `できました：${nm}（${fmt(outT - realIn)}・${(blob.size/1048576).toFixed(0)}MB）` + (inT - realIn > 0.05 ? `　※キーフレームの都合で ${(inT - realIn).toFixed(1)}秒 前から始まります` : "");
+    toast("切り取りました");
+  }catch(e){ console.warn(e); st.textContent = "できませんでした：" + (e.message || e); }
+  finally{ b.disabled = false; setTimeout(()=>P.style.display = "none", 1500); }
+};
+addEventListener("resize", ()=>{ if(dur) build(); });
+if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
