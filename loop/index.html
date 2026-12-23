@@ -1533,6 +1533,12 @@ document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState=
    今の文（英文・和訳・前後の文）を最初に渡しておくので「これどういう意味？」だけで通じる。
    「わかった」「戻って」などと言うか、もう一度「次」を2回押すか、40秒黙ると終わって再生に戻る */
 let talk = null;
+// AIの声を流すための音声。ハンドルのボタンから始めると「勝手に音を出すな」とブラウザに止められることがあるので、
+// 画面を最初に触ったときに一度鳴らして（無音）使える状態にしておき、AIの声はいつもこれで流す
+const talkOut = new Audio(); talkOut.autoplay = true; talkOut.playsInline = true;
+let talkUnlocked = false;
+addEventListener("pointerdown", ()=>{ if(talkUnlocked) return; talkUnlocked = true;
+  try{ talkOut.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA="; talkOut.play().then(()=>{ talkOut.pause(); talkOut.removeAttribute("src"); }).catch(()=>{}); }catch(e){} }, {capture:true});
 function talkHint(t){ const el = $("#voiceHint"); el.style.display = t ? "block" : "none"; el.textContent = t; }
 async function talkAI(){
   if(talk){ endTalk(); return; }
@@ -1554,8 +1560,8 @@ async function talkAI(){
     const j1 = await r1.json(); if(!r1.ok || !j1.value) throw new Error((j1.error && j1.error.message) || ("HTTP " + r1.status));
     if(talk !== T) return;
     const pc = T.pc = new RTCPeerConnection();
-    const out = T.out = new Audio(); out.autoplay = true;
-    pc.ontrack = e=>{ out.srcObject = e.streams[0]; out.play().catch(()=>{}); };
+    const out = T.out = talkOut;
+    pc.ontrack = e=>{ out.srcObject = e.streams[0]; out.play().catch(err=>{ console.warn(err); talkHint("🔇 AIの声を出せませんでした。画面を一度タップしてからもう一度試してください"); }); };
     T.ms = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
     if(talk !== T){ T.ms.getTracks().forEach(t=>t.stop()); return; }
     pc.addTrack(T.ms.getTracks()[0], T.ms);
@@ -1587,9 +1593,11 @@ function endTalk(noResume){
   try{ T.ms && T.ms.getTracks().forEach(t=>t.stop()); }catch(e){}
   try{ T.pc && T.pc.close(); }catch(e){}
   try{ if(T.out){ T.out.pause(); T.out.srcObject = null; } }catch(e){}
+  try{ T.ms = null; T.pc = null; }catch(e){}
   logEv("AI会話：終了（" + Math.round((Date.now() - T.t0)/1000) + "秒）");
   talkHint(""); beep();
-  if(!noResume && cur) setTimeout(()=>au.play().catch(()=>{}), 700);   // マイクを止めてから再生に戻す（車の音の出口が戻るのを待つ）
+  // マイクを止めると車の音の出口が「電話」から「音楽」に戻るまで少しかかる。戻ったころに再生し直す
+  if(!noResume && cur) setTimeout(()=>{ const t = au.currentTime; au.pause(); au.currentTime = t; au.play().catch(()=>{}); setMedia && setMedia(); }, 1500);   // マイクを止めてから再生に戻す（車の音の出口が戻るのを待つ）
 }
 
 /* ---------- AIに質問 ---------- */
