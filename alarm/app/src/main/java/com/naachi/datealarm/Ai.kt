@@ -7,9 +7,31 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** 端末の中で読み取れなかったときだけ使う（OpenAI・数秒・1回あたり1円未満） */
+/** 声でセット：OpenAI で聞き取り（gpt-4o-mini-transcribe）→ 日時の読み取り（1回あたり約0.2円） */
 object Ai {
     data class Out(val at: Long?, val label: String, val note: String)
+
+    /** 録音したファイル（m4a）を文字にする */
+    fun transcribe(key: String, f: java.io.File): String {
+        val b = "----alarm" + System.currentTimeMillis()
+        val c = URL("https://api.openai.com/v1/audio/transcriptions").openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.connectTimeout = 10000; c.readTimeout = 30000; c.doOutput = true
+        c.setRequestProperty("Authorization", "Bearer $key")
+        c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$b")
+        c.outputStream.use { o ->
+            fun field(n: String, v: String) { o.write("--$b\r\nContent-Disposition: form-data; name=\"$n\"\r\n\r\n$v\r\n".toByteArray()) }
+            field("model", "gpt-4o-mini-transcribe")
+            field("language", "ja")
+            field("prompt", "アラームの日時と用件。例：明日の朝7時に病院、12月24日15時半 歯医者、来週の月曜9時 会議、30分後")
+            o.write("--$b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n".toByteArray())
+            f.inputStream().use { it.copyTo(o) }
+            o.write("\r\n--$b--\r\n".toByteArray())
+        }
+        val code = c.responseCode
+        val txt = (if (code in 200..299) c.inputStream else c.errorStream)?.readBytes()?.let { String(it) } ?: ""
+        if (code !in 200..299) throw RuntimeException(if (code == 401) "AIのキーが正しくありません" else "聞き取りエラー $code")
+        return JSONObject(txt).optString("text", "").trim()
+    }
 
     fun read(key: String, said: String, now: Long = System.currentTimeMillis()): Out {
         val nowS = SimpleDateFormat("yyyy-MM-dd HH:mm (EEEE)", Locale.JAPAN).format(Date(now))
@@ -21,7 +43,7 @@ object Ai {
             "「毎日」「毎週」などくり返しは、次の1回の日時を入れ、noteに「くり返しはできないので次の1回だけセットします」と書く。" +
             "日時がまったくわからないときだけ {\"ok\":false,\"note\":\"何が足りないかを短く\"}。"
         val body = JSONObject()
-            .put("model", "gpt-4o-mini")
+            .put("model", "gpt-4.1-mini")
             .put("temperature", 0)
             .put("response_format", JSONObject().put("type", "json_object"))
             .put("messages", org.json.JSONArray()

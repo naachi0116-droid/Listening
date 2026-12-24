@@ -18,7 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
-import android.speech.RecognizerIntent
+import android.media.MediaRecorder
 import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -139,37 +139,75 @@ class MainActivity : Activity() {
     }
     override fun onPause() { super.onPause(); ui.removeCallbacks(tick) }
     override fun onNewIntent(i: Intent?) { super.onNewIntent(i); if (i?.action == VOICE) listen() }
-    override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) { renderWarn() }
+    override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) {
+        renderWarn()
+        if (rc == 8) { if (r.isNotEmpty() && r[0] == PackageManager.PERMISSION_GRANTED) listen() else Toast.makeText(this, "マイクの許可がないと声でセットできません", Toast.LENGTH_LONG).show() }
+    }
+    override fun onStop() { super.onStop(); stopRec(false) }
 
-    // ---- 声でセット：まず端末の中で読み取り、だめなときだけ AI ----
+    // ---- 声でセット：自分で録音 → OpenAI で聞き取り → AI で日時を読み取る ----
+    private var rec: MediaRecorder? = null
+    private var recFile: java.io.File? = null
+    private var recDlg: AlertDialog? = null
+    private var recDone = false
+
     private fun listen() {
-        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "いつ鳴らしますか？（例：明日の朝7時に病院）")
-        try { startActivityForResult(i, 7) }
-        catch (e: Exception) { Toast.makeText(this, "この端末では音声入力が使えません（Googleアプリを確認してください）", Toast.LENGTH_LONG).show() }
+        val key = prefs.getString("key", "") ?: ""
+        if (key.isBlank()) { Toast.makeText(this, "先に OpenAI のキーを設定してください", Toast.LENGTH_LONG).show(); askKey(); return }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 8); return }
+        if (rec != null) return
+        val f = java.io.File(cacheDir, "voice.m4a"); f.delete(); recFile = f; recDone = false
+        val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
+        try {
+            r.setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioSamplingRate(16000); r.setAudioEncodingBitRate(32000); r.setAudioChannels(1)
+            r.setOutputFile(f.absolutePath); r.prepare(); r.start()
+        } catch (e: Exception) { try { r.release() } catch (_: Exception) {}; Toast.makeText(this, "録音を始められませんでした", Toast.LENGTH_LONG).show(); return }
+        rec = r
+        val lv = TextView(this).apply { textSize = 30f; gravity = Gravity.CENTER; setPadding(0, 30, 0, 10); text = "🎤" }
+        val hint = TextView(this).apply { textSize = 15f; gravity = Gravity.CENTER; setPadding(40, 0, 40, 10); text = "例：明日の朝7時に病院／金曜の15時半 歯医者\n話し終わると自動で止まります" }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(lv); addView(hint) }
+        recDlg = AlertDialog.Builder(this).setTitle("話してください").setView(box)
+            .setPositiveButton("話し終わった") { _, _ -> stopRec(true) }
+            .setNegativeButton("やめる") { _, _ -> stopRec(false) }
+            .setOnCancelListener { stopRec(false) }.show()
+        // 声の大きさを見て、話し終わり（1.3秒の無音）で自動で止める。最長15秒
+        val t0 = System.currentTimeMillis(); var spoke = false; var lastLoud = t0; var peak = 0
+        val poll = object : Runnable { override fun run() {
+            val rr = rec ?: return
+            val a = try { rr.maxAmplitude } catch (e: Exception) { 0 }
+            val now = System.currentTimeMillis()
+            if (a > peak) peak = a
+            val loud = a > maxOf(1500, (peak * 0.25).toInt())
+            if (loud) { spoke = true; lastLoud = now }
+            lv.text = "🎤 " + "▮".repeat((a / 3000).coerceIn(0, 8))
+            if ((spoke && now - lastLoud > 1300) || now - t0 > 15000 || (!spoke && now - t0 > 7000)) { stopRec(spoke || now - t0 > 15000); return }
+            ui.postDelayed(this, 100)
+        } }
+        ui.postDelayed(poll, 300)
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(rc: Int, res: Int, data: Intent?) {
-        super.onActivityResult(rc, res, data)
-        if (rc != 7 || res != RESULT_OK) return
-        val cands = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) ?: return
-        if (cands.isEmpty()) return
-        val said = cands[0]
-        for (c in cands) {
-            val r = VoiceParse.parse(c) ?: continue
-            confirm(r.at, r.label, c, ""); return
-        }
+    private fun stopRec(use: Boolean) {
+        if (recDone) return; recDone = true
+        val r = rec ?: return; rec = null
+        try { r.stop() } catch (e: Exception) { }
+        try { r.release() } catch (e: Exception) { }
+        try { recDlg?.dismiss() } catch (e: Exception) { }
+        recDlg = null
+        val f = recFile ?: return
+        if (!use) return
+        if (!f.exists() || f.length() < 1500) { failed("", "声が聞こえませんでした。もう一度話してください。"); return }
         val key = prefs.getString("key", "") ?: ""
-        if (key.isBlank()) { failed(said, "日時がわかりませんでした。AIのキーを設定すると、もっと自由な言い方でもセットできます。"); return }
-        val wait = Toast.makeText(this, "AIで読み取っています…", Toast.LENGTH_SHORT); wait.show()
+        val wait = AlertDialog.Builder(this).setMessage("🤖 AIで読み取っています…").setCancelable(false).show()
         Thread {
-            val out = try { Ai.read(key, said) } catch (e: Exception) { Ai.Out(null, "", e.message ?: "AIにつながりませんでした") }
+            var said = ""
+            val out = try { said = Ai.transcribe(key, f); if (said.isBlank()) Ai.Out(null, "", "声が聞き取れませんでした。") else Ai.read(key, said) }
+                catch (e: Exception) { Ai.Out(null, "", e.message ?: "AIにつながりませんでした") }
             runOnUiThread {
-                wait.cancel()
+                try { wait.dismiss() } catch (e: Exception) { }
                 if (out.at != null) confirm(out.at, out.label, said, out.note)
                 else failed(said, out.note.ifBlank { "日時がわかりませんでした。" })
             }
@@ -190,7 +228,7 @@ class MainActivity : Activity() {
     }
 
     private fun failed(said: String, why: String) {
-        AlertDialog.Builder(this).setTitle("セットできませんでした").setMessage("$why\n\n聞き取り：「$said」")
+        AlertDialog.Builder(this).setTitle("セットできませんでした").setMessage(why + (if (said.isNotBlank()) "\n\n聞き取り：「$said」" else ""))
             .setPositiveButton("言い直す") { _, _ -> listen() }
             .setNeutralButton("手で選ぶ") { _, _ -> pickDate() }
             .setNegativeButton("やめる", null).show()
@@ -198,14 +236,14 @@ class MainActivity : Activity() {
 
     private fun renderAiBtn() {
         val has = !(prefs.getString("key", "") ?: "").isBlank()
-        aiBtn.text = if (has) "AI（OpenAI）：設定済み ✓　変更する" else "AI（OpenAI）のキーを設定（なくても使えます）"
+        aiBtn.text = if (has) "AI（OpenAI）：設定済み ✓　変更する" else "⚠ AI（OpenAI）のキーを設定（声でセットに必要）"
     }
 
     private fun askKey() {
         val e = EditText(this).apply { hint = "sk-..."; setText(prefs.getString("key", "")); setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
         val box = LinearLayout(this).apply { setPadding(56, 20, 56, 0); addView(e, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
         AlertDialog.Builder(this).setTitle("OpenAI のキー")
-            .setMessage("ふつうの言い方は端末の中だけで読み取ります。読み取れなかったときだけ、AIに一度聞きます（数秒・1回1円未満）。")
+            .setMessage("声でセットは、OpenAI のAIで聞き取りと日時の読み取りをします（1回 約0.2円）。")
             .setView(box)
             .setPositiveButton("保存") { _, _ -> prefs.edit().putString("key", e.text.toString().trim()).apply(); renderAiBtn() }
             .setNegativeButton("やめる", null).show()
