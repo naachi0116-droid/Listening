@@ -184,6 +184,7 @@ https://naachi0116-droid.github.io/Listening/loop/
   <div class="card">
     <label>OpenAI APIキー（スクリプト作成・和訳に使用）</label>
     <input id="sKey" type="password" placeholder="sk-...">
+    <button class="btn" id="sKeyCopy" type="button" style="width:100%;margin-top:6px">📋 このキーをコピー（ほかのアプリに貼るとき）</button>
     <p class="small">同じサイトの英作文アプリやながらリスニングに入れたキーがあれば自動で使います。費用はスクリプト作成が音声1分あたり約0.6セント（16分で約10セント）、和訳はほぼ無料です。</p>
     <label>勉強記録の送り先（GoogleシートのApps ScriptのURL）</label><input id="sSync" placeholder="https://script.google.com/macros/s/.../exec">
     <button class="btn" id="sSyncNow" type="button" style="width:100%;margin-top:6px">📤 勉強記録を今すぐ送る</button><div id="sSyncStat" class="small"></div>
@@ -1750,6 +1751,9 @@ function carText(k){
 function loadSetUI(){ $("#sCar").value = S.carText === false ? "0" : "1"; $("#sVmode").value = S.vmode || "push"; $("#sWakeOn").value = S.wakeOn ? "1" : "0"; $("#sWake").value = S.wake || "アプリ"; $("#sKey").value = S.key; $("#sSync").value = S.syncUrl || ""; $("#sGap").value = S.gap; $("#sReps").value = S.reps; $("#bRate").textContent = S.rate.toFixed(2)+"x"; $("#bJa").textContent = S.jaAll ? "全文和訳 表示" : "全文和訳 非表示"; }
 $("#sSync").onchange = ()=>{ S.syncUrl = $("#sSync").value.trim(); saveS(); toast("保存しました"); syncStudy(true); };
 $("#sSyncNow").onclick = async ()=>{ if(!S.syncUrl){ toast("先に送り先のURLを入れてください"); return; } stTick(); await syncStudy(true); };
+$("#sKeyCopy").onclick = async ()=>{ const k = S.key || $("#sKey").value.trim(); if(!k){ toast("キーが入っていません"); return; }
+  try{ await navigator.clipboard.writeText(k); toast("キーをコピーしました。アラームアプリで長押しして貼り付けてください", 4000); }
+  catch(e){ const t = $("#sKey"); t.type = "text"; t.select(); try{ document.execCommand("copy"); toast("キーをコピーしました"); }catch(_){ toast("コピーできませんでした。欄を長押ししてコピーしてください", 4000); } setTimeout(()=>t.type = "password", 15000); } };
 $("#sCar").onchange = ()=>{ S.carText = $("#sCar").value === "1"; saveS(); carText(curK); toast("保存しました"); };
 $("#sVmode").onchange = ()=>{ S.vmode = $("#sVmode").value; saveS(); if(S.vmode === "push" && voiceOn) stopVoice(); toast("保存しました"); };
 ["#sWakeOn","#sWake"].forEach(id=>$(id).onchange = ()=>{ S.wakeOn = $("#sWakeOn").value==="1"; S.wake = $("#sWake").value.trim() || "アプリ"; saveS(); toast("保存しました"); });
