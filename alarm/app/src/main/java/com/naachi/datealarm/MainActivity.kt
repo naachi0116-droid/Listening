@@ -167,11 +167,14 @@ class MainActivity : Activity() {
             r.setOutputFile(f.absolutePath); r.prepare(); r.start()
         } catch (e: Exception) { try { r.release() } catch (_: Exception) {}; Toast.makeText(this, "録音を始められませんでした", Toast.LENGTH_LONG).show(); return }
         rec = r
-        val lv = TextView(this).apply { textSize = 30f; gravity = Gravity.CENTER; setPadding(0, 30, 0, 10); text = "🎤" }
-        val hint = TextView(this).apply { textSize = 15f; gravity = Gravity.CENTER; setPadding(40, 0, 40, 10); text = "例：明日の朝7時に病院／金曜の15時半 歯医者\n話し終わると自動で止まります" }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(lv); addView(hint) }
-        recDlg = AlertDialog.Builder(this).setTitle("話してください").setView(box)
-            .setPositiveButton("話し終わった") { _, _ -> stopRec(true) }
+        tone(true)
+        val tm = TextView(this).apply { textSize = 34f; gravity = Gravity.CENTER; setPadding(0, 24, 0, 0); setTypeface(typeface, Typeface.BOLD); text = "0秒" }
+        val lv = TextView(this).apply { textSize = 26f; gravity = Gravity.CENTER; setPadding(0, 6, 0, 10); text = "🎤" }
+        val hint = TextView(this).apply { textSize = 15f; gravity = Gravity.CENTER; setPadding(40, 0, 40, 10)
+            text = "例：明日の朝7時に病院／金曜の15時半 歯医者\n\n言い終わったら「✅ 話し終わった」を押してください\n（静かな所なら、黙ると自動でも止まります）" }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(tm); addView(lv); addView(hint) }
+        recDlg = AlertDialog.Builder(this).setTitle("🔴 録音中…話してください").setView(box)
+            .setPositiveButton("✅ 話し終わった") { _, _ -> stopRec(true) }
             .setNegativeButton("やめる") { _, _ -> stopRec(false) }
             .setOnCancelListener { stopRec(false) }.show()
         // 声の大きさを見て、話し終わり（1.3秒の無音）で自動で止める。最長15秒
@@ -184,10 +187,17 @@ class MainActivity : Activity() {
             val loud = a > maxOf(1500, (peak * 0.25).toInt())
             if (loud) { spoke = true; lastLoud = now }
             lv.text = "🎤 " + "▮".repeat((a / 3000).coerceIn(0, 8))
-            if ((spoke && now - lastLoud > 1300) || now - t0 > 15000 || (!spoke && now - t0 > 7000)) { stopRec(spoke || now - t0 > 15000); return }
+            tm.text = "${(now - t0) / 1000}秒" + (if (now - t0 > 15000) "（まもなく止まります）" else "")
+            if ((spoke && now - lastLoud > 1500) || now - t0 > 20000) { stopRec(true); return }
             ui.postDelayed(this, 100)
         } }
         ui.postDelayed(poll, 300)
+    }
+
+    private fun tone(start: Boolean) {
+        try { val g = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 80)
+            g.startTone(if (start) android.media.ToneGenerator.TONE_PROP_BEEP else android.media.ToneGenerator.TONE_PROP_ACK, 150)
+            ui.postDelayed({ g.release() }, 400) } catch (e: Exception) { }
     }
 
     private fun stopRec(use: Boolean) {
@@ -199,6 +209,7 @@ class MainActivity : Activity() {
         recDlg = null
         val f = recFile ?: return
         if (!use) return
+        tone(false)
         if (!f.exists() || f.length() < 1500) { failed("", "声が聞こえませんでした。もう一度話してください。"); return }
         val key = prefs.getString("key", "") ?: ""
         val wait = AlertDialog.Builder(this).setMessage("🤖 AIで読み取っています…").setCancelable(false).show()
@@ -224,6 +235,7 @@ class MainActivity : Activity() {
             .setPositiveButton("OK", null)
             .setNegativeButton("取り消す") { _, _ -> Store.remove(this, a.id); render(); renderNext()
                 Toast.makeText(this, "取り消しました", Toast.LENGTH_SHORT).show() }
+            .setNeutralButton("🎤 言い直す") { _, _ -> Store.remove(this, a.id); render(); renderNext(); listen() }
             .show()
     }
 
