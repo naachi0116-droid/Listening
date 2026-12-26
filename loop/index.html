@@ -670,14 +670,25 @@ $("#bakIn").onchange = async e=>{
   try{
     const top = await f.slice(0, 15).text(); if(!top.startsWith("LLBK1")) throw new Error("引っ越し用のファイルではありません");
     const hl = parseInt(top.slice(5, 15), 10); const head = JSON.parse(await f.slice(15, 15 + hl).text());
-    if(!confirm(`教材 ${head.metas.length}件と記録・設定を読み込みます。同じ教材は上書きします。よろしいですか？`)) return;
+    let inST = null; try{ inST = JSON.parse((head.ls || {}).ll_study || "null"); }catch(_){}
+    const nDays = inST && inST.days ? Object.keys(inST.days).filter(k=>inST.days[k] > 0).length : 0;
+    if(!confirm(`教材 ${head.metas.length}件、勉強時間 ${nDays}日分、記録・設定を読み込みます。同じ教材は上書きします。よろしいですか？`)) return;
     let pos = 15 + hl; const byId = {}; for(const x of head.blobs){ byId[x.id] = {start: pos, x}; pos += x.size; }
     let n = 0;
     for(const m of head.metas){ const b = byId[m.id]; if(b){ await DB.put("blobs", new Blob([await f.slice(b.start, b.start + b.x.size).arrayBuffer()], {type: b.x.type}), m.id); }
       await DB.put("meta", m); n++; st.textContent = `読み込んでいます… ${n}/${head.metas.length}`; }
-    // 開き直すときに、今の（空の）記録で上書きされないように、保存を止めてから書き込む
+    // 勉強時間は、こちらの記録と合わせる（日ごと・ファイルごとに多いほう）。今の画面の記録にも入れておくので、あとで保存されても消えない
+    if(inST){
+      for(const k in (inST.days||{})) ST.days[k] = Math.max(ST.days[k]||0, inST.days[k]||0);
+      ST.files = ST.files || {}; for(const k in (inST.files||{})) ST.files[k] = Math.max(ST.files[k]||0, inST.files[k]||0);
+      ST.log = ST.log || {}; for(const d in (inST.log||{})){ ST.log[d] = ST.log[d] || {}; for(const id in inST.log[d]){ const a = ST.log[d][id], b = inST.log[d][id];
+        ST.log[d][id] = !a ? b : {sec: Math.max(a.sec||0, b.sec||0), reps: Math.max(a.reps||0, b.reps||0), t: a.t || b.t}; } }
+    }
+    const merged = JSON.stringify(ST);
+    // 開き直すときに、ほかの記録で上書きされないように、保存を止めてから書き込む
     LS.set = ()=>{};
     for(const k in (head.ls || {})) try{ localStorage.setItem(k, head.ls[k]); }catch(_){}
+    try{ localStorage.setItem("ll_study", merged); }catch(_){}
     st.textContent = "読み込みました。開き直します…"; setTimeout(()=>location.reload(), 1200);
   }catch(err){ console.warn(err); st.textContent = "読み込めませんでした：" + (err.message||err); }
 };
