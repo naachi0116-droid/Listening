@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.text.InputType;
 import android.view.View;
 import android.widget.Button;
@@ -28,13 +29,16 @@ public class MainActivity extends Activity {
     private TextView info, log;
     private EditText url, token, start, count, endNo;
     private LinearLayout set;
-    private Button go;
+    private Button go, first;
+    /** 登録文データの決まった場所：スマホの「ダウンロード」フォルダ、名前はこれ */
+    static final String FILE = "登録文データ.json";
     private Voice voice; private boolean talk, front;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL); v.setPadding(40, 90, 40, 60);
         info = text(v, "", 18);
+        first = button(v, "登録文データを読み込む\n（ダウンロード ＞ " + FILE + "）", this::pick); first.setMinHeight(200); first.setVisibility(View.GONE);
         start = field(v, "開始番号", "", true); start.setTextSize(30);
         go = button(v, "▶ ChatGPTで学習開始", this::begin); go.setTextSize(22); go.setMinHeight(220);
         button(v, "🎤 声で操作", () -> { talk = true; talkNow(); });
@@ -42,7 +46,7 @@ public class MainActivity extends Activity {
         button(v, "番号を記録", () -> { String m = WatchService.setEndNo(this, endNo.getText().toString()); refreshLog(); start.setText("" + Store.next(this)); info.setText(m); });
         button(v, "設定と検証", () -> set.setVisibility(set.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
         set = new LinearLayout(this); set.setOrientation(LinearLayout.VERTICAL); set.setVisibility(View.GONE); v.addView(set);
-        button(set, "登録文ファイルを読み込む", () -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 7));
+        button(set, "登録文データを読み込み直す", this::pick);
         button(set, "計測だけ始める（問題は送らない）", () -> watch(num(start, 0)));
         CheckBox auto = new CheckBox(this); auto.setText("アプリを開いたら声で操作を始める"); auto.setChecked(Store.p(this).getBoolean("voice", true));
         auto.setOnCheckedChangeListener((x, on) -> Store.p(this).edit().putBoolean("voice", on).commit()); set.addView(auto);
@@ -114,6 +118,12 @@ public class MainActivity extends Activity {
         if (q != 7 || r != RESULT_OK || d == null || d.getData() == null) return;
         read(d.getData());
     }
+    /** 「ダウンロード」フォルダを直接開き、データファイルだけを選べるようにする */
+    private void pick() {
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "application/octet-stream", "text/plain"})
+            .putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download")), 7);
+    }
     private void read(Uri u) {
         try (InputStream in = getContentResolver().openInputStream(u)) {
             ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] buf = new byte[8192]; int n;
@@ -138,8 +148,8 @@ public class MainActivity extends Activity {
     private void load() {
         if (!Store.online(this)) {
             boolean has = Store.p(this).contains("items");
-            start.setText("" + Store.next(this)); refreshLog();
-            info.setText(has ? "次は " + Store.next(this) + "番から" : "最初に「設定と検証」から登録文ファイルを読み込んでください");
+            start.setText("" + Store.next(this)); refreshLog(); first.setVisibility(has ? View.GONE : View.VISIBLE);
+            info.setText(has ? "次は " + Store.next(this) + "番から" : "最初に1回だけ、下のボタンを押して「" + FILE + "」を選んでください");
             return;
         }
         info.setText("前回の続きを確認中…"); go.setEnabled(false);

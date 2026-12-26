@@ -69,7 +69,7 @@ final class Store {
             for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); l.add(new Problems.Item(o.getInt("no"), o.getString("ja"), o.getString("en"))); }
             return l;
         } catch (Exception e) { if (!p(c).contains("items")) throw e; log(c, "シートに接続できず、端末内の登録文を使用: " + e.getMessage()); }
-        if (!p(c).contains("items")) throw new Exception("設定から登録文ファイルを読み込んでください");
+        if (!p(c).contains("items")) throw new Exception("先に登録文データを読み込んでください");
         JSONArray a = new JSONArray(p(c).getString("items", "[]"));
         java.util.List<Problems.Item> l = new java.util.ArrayList<>();
         for (int i = 0; i < a.length() && l.size() < count; i++) {

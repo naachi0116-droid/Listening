@@ -16,6 +16,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 /** 仮想端末での通し確認。マイクを使う「別アプリ」として、ボイスメモを使う */
+@org.junit.FixMethodOrder(org.junit.runners.MethodSorters.NAME_ASCENDING)
 @RunWith(AndroidJUnit4.class)
 public class FlowTest {
     private final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -29,6 +30,13 @@ public class FlowTest {
     private String title() { MediaMetadata m = mc.getMetadata(); return m == null ? "" : m.getString(MediaMetadata.METADATA_KEY_TITLE); }
     private void tap(String re) throws Exception { UiObject2 o = d.wait(Until.findObject(By.text(Pattern.compile(re, Pattern.DOTALL))), 15000); assertNotNull(re, o); o.click(); }
 
+    /** 決まった場所・名前のファイルを、最初の画面から2回押すだけで読み込めるか */
+    @Test public void a_import() throws Exception {
+        Store.p(c).edit().clear().putBoolean("voice", false).commit();
+        c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        tap("登録文データを読み込む.*"); tap("登録文データ\\.json");
+        until("登録文データの読み込み", 15000, () -> Store.p(c).contains("items") && Store.next(c) == 5);
+    }
     @Test public void flow() throws Exception {
         Store.p(c).edit().clear().putBoolean("voice", false).commit();
         d.executeShellCommand("settings put secure enabled_accessibility_services com.naachi.eigolog/com.naachi.eigolog.GptHelper");

@@ -29,6 +29,8 @@ jobs:
             adb install -g eigolog/app/build/outputs/apk/debug/app-debug.apk
             adb install -g eigolog/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb install -g eigolog/fakegpt/build/outputs/apk/debug/fakegpt-debug.apk
+            echo '{"token":"t","next":5,"items":[[1,"見本","Sample."],[5,"見本5","Sample 5."]]}' > d.json
+            adb push d.json "/sdcard/Download/登録文データ.json"
             adb shell am instrument -w com.naachi.eigolog.test/androidx.test.runner.AndroidJUnitRunner | tee out.txt
             adb logcat -d -s System.out AndroidRuntime | tail -80
             grep -q "^OK (" out.txt
