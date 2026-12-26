@@ -320,8 +320,10 @@ function carPos(force){
     const now = Date.now(); if(!force && now - carPosT < 1000) return; carPosT = now;
     LoopNative.setPos(au.currentTime || 0, isFinite(au.duration) ? au.duration : 0, au.playbackRate || 1, !au.paused); }catch(e){}
 }
-["timeupdate"].forEach(ev=>au.addEventListener(ev, ()=>carPos(false)));
-["seeked","ratechange","loadedmetadata","play","pause"].forEach(ev=>au.addEventListener(ev, ()=>carPos(true)));
+setTimeout(()=>{   // au（音声）ができてから
+  au.addEventListener("timeupdate", ()=>carPos(false));
+  ["seeked","ratechange","loadedmetadata","play","pause"].forEach(ev=>au.addEventListener(ev, ()=>carPos(true)));
+}, 0);
 // アプリ版：車の画面（Android Auto）に教材の一覧を出す（最近開いた順）
 function sendLibToCar(){
   try{ if(!window.LoopNative || typeof LoopNative.setLibrary !== "function") return;
