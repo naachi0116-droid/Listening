@@ -890,26 +890,53 @@ function openYT(){
 }
 $("#ytBtn").onclick = ()=>{ const b = $("#ytBox"); if(b.style.display === "block"){ b.style.display = "none"; return; } openYT(); };
 function fmtT(sec){ sec = Math.round(sec||0); const h = Math.floor(sec/3600), m = Math.floor(sec%3600/60); return h ? `${h}時間${m}分` : `${m}分`; }
+// 期間を選んで見る：今日・今週・1か月（30日）・1年（12か月）・好きな月
+const STP = LS.get("ll_stper", {p:"week", ym:""});
 function renderStudy(){
   const el = $("#studyCard"); if(!el) return;
-  const days = ST.days, today = dayKey();
-  let total = 0, week = 0, month = 0, streak = 0;
-  for(const k in days) total += days[k];
-  const d0 = new Date();
-  for(let i=0;i<7;i++){ const d = new Date(d0); d.setDate(d.getDate()-i); week += days[dayKey(d)]||0; }
-  const ym = today.slice(0,7); for(const k in days) if(k.startsWith(ym)) month += days[k];
-  for(let i=0;;i++){ const d = new Date(d0); d.setDate(d.getDate()-i); const v = days[dayKey(d)]||0; if(v >= 60) streak++; else if(i > 0) break; if(i > 400) break; }
-  const last = []; for(let i=13;i>=0;i--){ const d = new Date(d0); d.setDate(d.getDate()-i); last.push({k:dayKey(d), d, v:days[dayKey(d)]||0}); }
-  const mx = Math.max(600, ...last.map(x=>x.v));
-  el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline"><b>📊 勉強時間</b><span class="small">連続 ${streak}日</span></div>
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px;text-align:center">
-      <div><div class="small">今日</div><div class="big">${fmtT(days[today])}</div></div>
-      <div><div class="small">7日間</div><div class="big">${fmtT(week)}</div></div>
-      <div><div class="small">今月</div><div class="big">${fmtT(month)}</div></div>
-      <div><div class="small">合計</div><div class="big">${fmtT(total)}</div></div></div>
-    <div class="bars">${last.map(x=>`<div class="${x.k===today?"today":""}" style="height:${Math.round(x.v/mx*100)}%" title="${x.k} ${fmtT(x.v)}"></div>`).join("")}</div>
-    <div class="lbl">${last.map(x=>`<span>${x.d.getDate()}</span>`).join("")}</div>
-    <div class="small" style="margin-top:4px">再生している時間を数えています（繰り返しも含む）。棒は最近14日分。</div>`;
+  if(el.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;   // 月を選んでいる最中は描き直さない
+  const days = ST.days, today = dayKey(), d0 = new Date();
+  let total = 0, streak = 0; for(const k in days) total += days[k];
+  for(let i=0;;i++){ const d = new Date(d0); d.setDate(d.getDate()-i); const v = days[dayKey(d)]||0; if(v >= 60) streak++; else if(i > 0) break; if(i > 1500) break; }
+  const p = STP.p, W = ["日","月","火","水","木","金","土"];
+  let bars = [], title = "";
+  const dayBar = (d, lab)=>({k: dayKey(d), v: days[dayKey(d)]||0, lab, today: dayKey(d) === today});
+  if(p === "today"){ title = "今日"; bars = [dayBar(d0, "今日")]; }
+  else if(p === "week"){ const m = new Date(d0); m.setDate(m.getDate() - ((m.getDay()+6)%7)); title = `今週（${m.getMonth()+1}/${m.getDate()}〜）`;
+    for(let i=0;i<7;i++){ const d = new Date(m); d.setDate(m.getDate()+i); bars.push(dayBar(d, W[d.getDay()])); } }
+  else if(p === "m30"){ title = "最近1か月（30日）"; for(let i=29;i>=0;i--){ const d = new Date(d0); d.setDate(d.getDate()-i); bars.push(dayBar(d, (i % 5 === 0) ? String(d.getDate()) : "")); } }
+  else if(p === "year"){ title = "最近1年（12か月）";
+    for(let i=11;i>=0;i--){ const d = new Date(d0.getFullYear(), d0.getMonth()-i, 1); const ym = d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0");
+      let v = 0; for(const k in days) if(k.startsWith(ym)) v += days[k]; bars.push({k: ym, v, lab: (d.getMonth()+1) + "月", today: i === 0, month: true}); } }
+  else if(p === "all"){ const ks = Object.keys(days).filter(k=>days[k] > 0).sort(); const f = ks.length ? new Date(ks[0] + "T12:00") : d0;
+    title = `これまでの累計（${f.getFullYear()}/${f.getMonth()+1}/${f.getDate()}〜）`;
+    for(let d = new Date(f.getFullYear(), f.getMonth(), 1); d <= d0; d = new Date(d.getFullYear(), d.getMonth()+1, 1)){
+      const ym = d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0"); let v = 0; for(const k in days) if(k.startsWith(ym)) v += days[k];
+      bars.push({k: ym, v, lab: (d.getMonth() === 0 ? String(d.getFullYear()).slice(2) + "/" : "") + (d.getMonth()+1) + "月", today: ym === today.slice(0,7), month: true}); } }
+  else { const ym = STP.ym || today.slice(0,7), [y, mo] = ym.split("-").map(Number); title = `${y}年${mo}月`;
+    const n = new Date(y, mo, 0).getDate(); for(let i=1;i<=n;i++){ const d = new Date(y, mo-1, i); bars.push(dayBar(d, (i === 1 || i % 5 === 0) ? String(i) : "")); } }
+  const sum = bars.reduce((a,b)=>a+b.v, 0);
+  const nDays = (p === "year" || p === "all") ? Object.keys(days).filter(k=>days[k] >= 60 && bars.some(b=>k.startsWith(b.k))).length : bars.filter(b=>b.v >= 60).length;
+  const firstK = Object.keys(days).filter(k=>days[k] > 0).sort()[0];
+  const span = p === "all" ? (firstK ? Math.max(1, Math.round((new Date(today + "T12:00") - new Date(firstK + "T12:00")) / 864e5) + 1) : 1)
+    : p === "year" ? Math.max(1, Math.round((d0 - new Date(d0.getFullYear(), d0.getMonth()-11, 1)) / 864e5) + 1) : bars.filter(b=>b.k <= today).length || 1;
+  const mx = Math.max((p === "year" || p === "all") ? 3600 : 600, ...bars.map(x=>x.v));
+  let detail = "";
+  if(p === "today"){ const lg = Object.values(ST.log[today] || {}).sort((a,b)=>b.sec-a.sec).slice(0, 5);
+    detail = lg.length ? `<div class="small" style="margin-top:8px">${lg.map(f=>`・${esc(numFirst(f.t||""))}　<b>${fmtT(f.sec)}</b>${f.reps ? "　×" + f.reps : ""}`).join("<br>")}</div>` : `<div class="small" style="margin-top:8px">今日はまだ記録がありません</div>`; }
+  const chip = (k, t)=>`<button type="button" class="chip${p === k ? " on" : ""}" data-stp="${k}" style="padding:6px 10px">${t}</button>`;
+  el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline"><b>📊 勉強時間</b><span class="small">連続 ${streak}日・累計 ${fmtT(total)}</span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${chip("today","今日")}${chip("week","今週")}${chip("m30","1か月")}${chip("year","1年")}${chip("all","累計")}${chip("ym","月を選ぶ")}
+      ${p === "ym" ? `<input type="month" id="stYm" value="${STP.ym || today.slice(0,7)}" style="width:auto;padding:4px 6px">` : ""}</div>
+    <div class="small" style="margin-top:8px">${title}</div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px;text-align:center">
+      <div><div class="small">合計</div><div class="big">${fmtT(sum)}</div></div>
+      <div><div class="small">1日平均</div><div class="big">${fmtT(sum / span)}</div></div>
+      <div><div class="small">勉強した日</div><div class="big">${nDays}日</div></div></div>
+    ${p === "today" ? detail : `<div class="bars">${bars.map(x=>`<div class="${x.today?"today":""}" style="height:${Math.round(x.v/mx*100)}%" title="${x.k} ${fmtT(x.v)}"></div>`).join("")}</div>
+    <div class="lbl">${bars.map(x=>`<span>${x.lab}</span>`).join("")}</div>`}`;
+  el.querySelectorAll("[data-stp]").forEach(b=>b.onclick = ()=>{ STP.p = b.dataset.stp; LS.set("ll_stper", STP); renderStudy(); });
+  const ymI = el.querySelector("#stYm"); if(ymI) ymI.onchange = ()=>{ STP.ym = ymI.value; LS.set("ll_stper", STP); ymI.blur(); renderStudy(); };
 }
 setInterval(()=>{ if($("#lib").classList.contains("on")) renderStudy(); }, 10000);
 setTimeout(()=>{ try{ renderStudy(); renderLib(); }catch(e){} }, 0);
