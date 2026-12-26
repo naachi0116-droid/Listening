@@ -15,7 +15,7 @@ public class SyncJob extends JobService {
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setBackoffCriteria(60000, JobInfo.BACKOFF_POLICY_EXPONENTIAL).build());
     }
     @Override public boolean onStartJob(JobParameters jp) {
-        new Thread(() -> jobFinished(jp, !Store.flush(this))).start();
+        new Thread(() -> { boolean a = Store.flush(this), b = Store.upload(this); jobFinished(jp, !(a && b)); }).start();
         return true;
     }
     @Override public boolean onStopJob(JobParameters jp) { return true; }

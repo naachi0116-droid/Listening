@@ -45,7 +45,8 @@ public class MainActivity extends Activity {
     private void listSpeeches() {
         speeches.removeAllViews(); List<String[]> l = Speech.list(this);
         if (l.isEmpty()) text(speeches, "まだありません", 15);
-        for (String[] x : l) button(speeches, "▶ " + x[0], () -> {
+        java.util.Set<String> sent = Store.p(this).getStringSet("sent", new java.util.HashSet<>());
+        for (String[] x : l) button(speeches, "▶ " + x[0] + (sent.contains(x[0]) ? "　ドライブ保存済み" : "　スマホのみ"), () -> {
             boolean same = player != null && x[1].equals(speeches.getTag()); quiet(); if (same) return;
             try { speeches.setTag(x[1]); player = new android.media.MediaPlayer(); player.setDataSource(this, Uri.parse(x[1])); player.prepare(); player.start(); }
             catch (Exception e) { quiet(); Toast.makeText(this, "再生できません：" + e.getMessage(), Toast.LENGTH_LONG).show(); }
@@ -176,7 +177,7 @@ public class MainActivity extends Activity {
             ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] buf = new byte[8192]; int n;
             while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
             int c = Store.load(this, o.toString("UTF-8"));
-            token.setText(Store.p(this).getString("token", "")); load();
+            token.setText(Store.p(this).getString("token", "")); url.setText(Store.p(this).getString("url", "")); first.setVisibility(View.GONE); SyncJob.schedule(this); load();
             Toast.makeText(this, c + "問を読み込みました", Toast.LENGTH_LONG).show();
         } catch (Exception e) { Toast.makeText(this, "読み込めません：" + e.getMessage(), Toast.LENGTH_LONG).show(); }
     }
@@ -201,7 +202,7 @@ public class MainActivity extends Activity {
         }
         info.setText("前回の続きを確認中…"); go.setEnabled(false);
         new Thread(() -> {
-            Store.flush(this);
+            Store.flush(this); if (!Store.unsent(this).isEmpty()) SyncJob.schedule(this);
             try {
                 JSONObject r = Store.call(this, new JSONObject().put("action", "status"));
                 ui(() -> {

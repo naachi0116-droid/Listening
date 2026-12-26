@@ -89,6 +89,7 @@ final class Store {
         }
         SharedPreferences.Editor e = p(c).edit().putString("items", a.toString());
         if (o.has("token")) e.putString("token", o.getString("token"));
+        if (o.optString("url").startsWith("https://script.google.com/macros/s/")) e.putString("url", o.getString("url"));
         if (!p(c).contains("next")) e.putInt("next", o.getInt("next"));
         e.commit(); return a.length();
     }
@@ -130,6 +131,47 @@ final class Store {
             } catch (Exception e) { log(c, "未送信のまま端末に保管: " + e.getMessage()); return false; }
         }
     }
+    /** まだドライブに送っていない録音の名前（古い順） */
+    static java.util.List<String[]> unsent(Context c) {
+        java.util.Set<String> done = p(c).getStringSet("sent", new java.util.HashSet<>());
+        java.util.List<String[]> l = new java.util.ArrayList<>();
+        for (String[] x : Speech.list(c)) if (!done.contains(x[0])) l.add(0, x);
+        return l;
+    }
+    /** 録音をドライブへ送る。スマホの元ファイルは消さない。全部送れたら true */
+    static boolean upload(Context c) {
+        if (!online(c)) return false;
+        synchronized (UP) {
+            for (String[] x : unsent(c)) try {
+                String name = "英語スピーチ_" + x[0] + ".wav"; android.net.Uri u = android.net.Uri.parse(x[1]); long size;
+                try (android.os.ParcelFileDescriptor d = c.getContentResolver().openFileDescriptor(u, "r")) { size = d.getStatSize(); }
+                if (size > 34_000_000) throw new Exception("録音が大きすぎます");
+                String head = new JSONObject().put("token", p(c).getString("token", "")).put("action", "speech").put("name", name).put("size", size).toString();
+                byte[] a = (head.substring(0, head.length() - 1) + ",\"data\":\"").getBytes(StandardCharsets.UTF_8), z = "\"}".getBytes(StandardCharsets.UTF_8);
+                HttpURLConnection h = (HttpURLConnection) new URL(p(c).getString("url", "")).openConnection();
+                String loc;
+                try {
+                    h.setConnectTimeout(20000); h.setReadTimeout(300000); h.setRequestMethod("POST"); h.setDoOutput(true); h.setInstanceFollowRedirects(false);
+                    h.setRequestProperty("Content-Type", "application/json"); h.setFixedLengthStreamingMode(a.length + (size + 2) / 3 * 4 + z.length);
+                    try (java.io.OutputStream o = h.getOutputStream(); InputStream in = c.getContentResolver().openInputStream(u)) {
+                        o.write(a); byte[] b = new byte[30000]; int n = 0, r;
+                        while ((r = in.read(b, n, b.length - n)) > 0) { n += r; if (n == b.length) { o.write(java.util.Base64.getEncoder().encode(b)); n = 0; } }
+                        if (n > 0) o.write(java.util.Base64.getEncoder().encode(java.util.Arrays.copyOf(b, n)));
+                        o.write(z);
+                    }
+                    int code = h.getResponseCode(); loc = h.getHeaderField("Location");
+                    if (code != 302 || loc == null || !loc.startsWith("https://script.googleusercontent.com/")) throw new Exception("通信エラー " + code);
+                } finally { h.disconnect(); }
+                HttpURLConnection g = (HttpURLConnection) new URL(loc).openConnection(); String res;
+                try { g.setReadTimeout(60000); try (InputStream in = g.getInputStream(); java.util.Scanner sc = new java.util.Scanner(in, "UTF-8").useDelimiter("\\A")) { res = sc.hasNext() ? sc.next() : ""; } } finally { g.disconnect(); }
+                JSONObject r = new JSONObject(res); if (!r.optBoolean("ok")) throw new Exception(r.optString("error", "保存できませんでした"));
+                java.util.Set<String> done = new java.util.HashSet<>(p(c).getStringSet("sent", new java.util.HashSet<>())); done.add(x[0]);
+                p(c).edit().putStringSet("sent", done).commit(); log(c, "ドライブに保存済み: " + name);
+            } catch (Exception e) { log(c, "ドライブに未保存。あとで送ります: " + e.getMessage()); return false; }
+            return true;
+        }
+    }
+    private static final Object UP = new Object();
     static JSONObject active(Context c) {
         try { String s = p(c).getString("active", ""); return s.isEmpty() ? null : new JSONObject(s); } catch (Exception e) { return null; }
     }

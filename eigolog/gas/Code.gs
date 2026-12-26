@@ -22,7 +22,8 @@ function doPost(e) {
       var lock = LockService.getScriptLock(); lock.waitLock(20000);
       try { out = save_(live ? src : SpreadsheetApp.openById(p.getProperty('TEST_ID')), q.session); out.target = live ? '正本' : 'テスト用'; }
       finally { lock.releaseLock(); }
-    } else throw new Error('不明な操作です');
+    } else if (q.action === 'speech') out = speech_(q);
+    else throw new Error('不明な操作です');
     out.ok = true;
   } catch (err) { out = { ok: false, error: String(err.message || err) }; }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
@@ -74,4 +75,22 @@ function save_(ss, s) {
   var back = sh.getRange(row, 1, 1, 10).getDisplayValues()[0];
   if (back[0] !== s.date || back[2] !== s.start || back[3] !== s.end || back[7] !== note) throw new Error('書き込み後の確認で一致しませんでした');
   return { row: row };
+}
+
+/** 録音を、このスクリプトが作った「英語スピーチ」フォルダに保存する。同じ名前と大きさのファイルがあれば増やさない */
+function speech_(q) {
+  if (!/^英語スピーチ_\d{4}-\d\d-\d\d_\d{6}\.wav$/.test(q.name)) throw new Error('録音の名前が正しくありません');
+  var bytes = Utilities.base64Decode(q.data);
+  if (bytes.length !== Number(q.size) || bytes.length < 45) throw new Error('録音が途中で切れています');
+  var lock = LockService.getScriptLock(); lock.waitLock(60000);
+  try {
+    var p = PropertiesService.getScriptProperties(), dir = p.getProperty('SPEECH_DIR'), ok = false;
+    if (dir) try { ok = !Drive.Files.get(dir, { fields: 'trashed' }).trashed; } catch (e) { ok = false; }
+    if (!ok) { dir = Drive.Files.create({ name: '英語スピーチ', mimeType: 'application/vnd.google-apps.folder' }, null, { fields: 'id' }).id; p.setProperty('SPEECH_DIR', dir); }
+    var old = Drive.Files.list({ q: "name = '" + q.name + "' and '" + dir + "' in parents and trashed = false", fields: 'files(id,size)' }).files || [];
+    for (var i = 0; i < old.length; i++) if (Number(old[i].size) === bytes.length) return { id: old[i].id, again: true };
+    var f = Drive.Files.create({ name: q.name, parents: [dir] }, Utilities.newBlob(bytes, 'audio/wav', q.name), { fields: 'id,size' });
+    if (Number(f.size) !== bytes.length) throw new Error('ドライブに保存した大きさが合いません');
+    return { id: f.id, again: false };
+  } finally { lock.releaseLock(); }
 }

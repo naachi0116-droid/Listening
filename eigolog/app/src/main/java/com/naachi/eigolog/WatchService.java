@@ -86,7 +86,7 @@ public class WatchService extends Service {
         sp = new Speech(this, () -> {
             CarService.refresh();
             if (Speech.state != Speech.State.IDLE) { show("スピーチ: " + Speech.message); return; }
-            sp = null;
+            sp = null; SyncJob.schedule(this); // 録音をドライブへ
             getSystemService(NotificationManager.class).notify(3, new Notification.Builder(this, "done").setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("英語スピーチ").setContentText(Speech.message).build());
             if (t == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); } else show(Store.active(this) == null ? "音声会話の開始を待っています" : "計測中");
         });
