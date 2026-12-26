@@ -16,7 +16,7 @@ jobs:
         with: { gradle-version: "8.7" }
       - name: Build
         env: { BUILD_NO: "${{ github.run_number }}" }
-        run: gradle -p eigolog assembleRelease --no-daemon --stacktrace
+        run: gradle -p eigolog :app:assembleRelease --no-daemon --stacktrace
       - name: Publish APK
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |

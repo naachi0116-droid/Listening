@@ -19,6 +19,7 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 public class FlowTest {
     private final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+    static { Configurator.getInstance().setUiAutomationFlags(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES); }
     private final UiDevice d = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
     private MediaController mc;
     private void until(String what, long ms, Callable<Boolean> f) throws Exception {
@@ -29,7 +30,8 @@ public class FlowTest {
     private void tap(String re) throws Exception { UiObject2 o = d.wait(Until.findObject(By.text(Pattern.compile(re, Pattern.DOTALL))), 15000); assertNotNull(re, o); o.click(); }
 
     @Test public void flow() throws Exception {
-        Store.p(c).edit().clear().commit();
+        Store.p(c).edit().clear().putBoolean("voice", false).commit();
+        d.executeShellCommand("settings put secure enabled_accessibility_services com.naachi.eigolog/com.naachi.eigolog.GptHelper");
         StringBuilder b = new StringBuilder("{\"token\":\"t\",\"next\":5,\"items\":[");
         for (int i = 1; i < 41; i++) b.append(i > 1 ? "," : "").append("[").append(i).append(",\"見本").append(i).append("\",\"Sample ").append(i).append(".\"]");
         assertEquals(40, Store.load(c, b.append("]}").toString()));
@@ -64,6 +66,9 @@ public class FlowTest {
         c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         tap(".*学習開始.*");
         until("問題の取得と監視開始", 15000, () -> Store.p(c).getString("log", "").contains("7〜36番を取得（30問）") && WatchService.running);
+        until("送信を自動で押す", 20000, () -> Store.p(c).getString("log", "").contains("送信ボタンを押しました"));
+        until("音声会話を自動で押す", 20000, () -> Store.p(c).getString("log", "").contains("音声会話のボタンを押しました"));
+        until("押したあとの会話開始を検知", 20000, () -> Store.active(c) != null);
         mc.getTransportControls().pause();
         until("車: 停止", 10000, () -> !WatchService.running);
         System.out.println(Store.p(c).getString("log", ""));

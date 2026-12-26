@@ -15,7 +15,7 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.7" }
-      - run: gradle -p eigolog assembleDebug assembleDebugAndroidTest --no-daemon
+      - run: gradle -p eigolog assembleDebug :app:assembleDebugAndroidTest --no-daemon
       - run: gh release download memo-latest --pattern "*.apk" --dir memoapk
         env: { GH_TOKEN: "${{ github.token }}" }
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
@@ -28,6 +28,7 @@ jobs:
             adb install -g memoapk/voice-memo.apk
             adb install -g eigolog/app/build/outputs/apk/debug/app-debug.apk
             adb install -g eigolog/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb install -g eigolog/fakegpt/build/outputs/apk/debug/fakegpt-debug.apk
             adb shell am instrument -w com.naachi.eigolog.test/androidx.test.runner.AndroidJUnitRunner | tee out.txt
             adb logcat -d -s System.out AndroidRuntime | tail -80
             grep -q "^OK (" out.txt

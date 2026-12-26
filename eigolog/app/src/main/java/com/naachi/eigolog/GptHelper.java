@@ -1,0 +1,78 @@
+package com.naachi.eigolog;
+
+import android.accessibilityservice.AccessibilityService;
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/**
+ * 本人が許可した場合だけ、学習開始の直後に ChatGPT の「送信」と「音声会話」を1回ずつ代わりに押す。
+ * 対象は ChatGPT アプリだけ。開始から90秒を過ぎたら何もしない。このアプリが渡した文が入力欄にあるときしか送信しない。
+ */
+public class GptHelper extends AccessibilityService {
+    static final Pattern SEND = Pattern.compile("(?i)^(send|send (prompt|message)|submit|送信|(プロンプト|メッセージ)(を|の)?送信(する)?|送信する)$");
+    static final Pattern VOICE = Pattern.compile("(?i)(voice|音声|ボイス)");
+    static final Pattern NOT_VOICE = Pattern.compile("(?i)(dictat|input|typing|message|read|settings?|音声入力|入力|ディクテ|メッセージ|読み上げ|設定|終了|end|stop|close|mute)");
+    private static final String MARK = "【データここまで】";
+    private static volatile long until = 0; private static volatile int step = 0;
+    private static GptHelper me;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final Runnable look = new Runnable() { @Override public void run() { if (System.currentTimeMillis() < until) { scan(); h.postDelayed(this, 700); } else if (step > 0) giveUp(); } };
+
+    static boolean enabled(Context c) {
+        String s = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return s != null && s.contains(c.getPackageName() + "/");
+    }
+    static boolean arm() {
+        if (me == null) return false;
+        until = System.currentTimeMillis() + 90_000; step = 1; me.h.removeCallbacks(me.look); me.h.postDelayed(me.look, 1200); return true;
+    }
+    @Override protected void onServiceConnected() { me = this; }
+    @Override public void onAccessibilityEvent(AccessibilityEvent e) { }
+    @Override public void onInterrupt() { }
+    @Override public void onDestroy() { me = null; step = 0; until = 0; h.removeCallbacksAndMessages(null); super.onDestroy(); }
+
+    private static String s(CharSequence c) { return c == null ? "" : c.toString().trim(); }
+    private void all(AccessibilityNodeInfo n, List<AccessibilityNodeInfo> l, int depth) {
+        if (n == null || depth > 60 || l.size() > 1500) return;
+        l.add(n); for (int i = 0; i < n.getChildCount(); i++) all(n.getChild(i), l, depth + 1);
+    }
+    private boolean click(AccessibilityNodeInfo n) {
+        for (int i = 0; n != null && i < 4; i++, n = n.getParent()) if (n.isClickable()) return n.isEnabled() && n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        return false;
+    }
+    private void scan() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || !"com.openai.chatgpt".contentEquals(s(root.getPackageName()))) return;
+        List<AccessibilityNodeInfo> l = new ArrayList<>(); all(root, l, 0);
+        if (step == 1) {
+            boolean mine = false;
+            for (AccessibilityNodeInfo n : l) if (n.isEditable() && s(n.getText()).contains(MARK)) mine = true;
+            if (!mine) return;
+            for (AccessibilityNodeInfo n : l) if (SEND.matcher(s(n.getContentDescription())).find() || (!n.isEditable() && SEND.matcher(s(n.getText())).find()))
+                if (click(n)) { step = 2; Store.log(this, "送信ボタンを押しました"); return; }
+        } else if (step == 2) {
+            boolean ok = false;
+            for (AccessibilityNodeInfo n : l) { String t = s(n.getText()); if (!n.isEditable() && t.startsWith("準備できました") && t.length() < 20) ok = true; }
+            if (!ok) return;
+            for (AccessibilityNodeInfo n : l) {
+                String d = s(n.getContentDescription());
+                if (d.length() < 40 && VOICE.matcher(d).find() && !NOT_VOICE.matcher(d).find() && click(n)) { step = 0; until = 0; Store.log(this, "音声会話のボタンを押しました（" + d + "）"); return; }
+            }
+        }
+    }
+    /** 押せなかったときは、調整用にボタン名だけを記録する（会話の本文は記録しない） */
+    private void giveUp() {
+        StringBuilder b = new StringBuilder(); List<AccessibilityNodeInfo> l = new ArrayList<>();
+        AccessibilityNodeInfo r = getRootInActiveWindow();
+        if (r != null && "com.openai.chatgpt".contentEquals(s(r.getPackageName()))) all(r, l, 0);
+        for (AccessibilityNodeInfo n : l) { String d = s(n.getContentDescription()); if (!d.isEmpty() && d.length() < 40) b.append('[').append(d).append(']'); }
+        Store.log(this, (step == 1 ? "送信ボタン" : "音声ボタン") + "を見つけられませんでした。画面のボタン名: " + b); step = 0;
+    }
+}
