@@ -43,7 +43,7 @@ public class FlowTest {
         mc.getTransportControls().play();
         until("車: 計測待ち", 10000, () -> WatchService.running && title().contains("待って"));
 
-        c.startActivity(c.getPackageManager().getLaunchIntentForPackage("com.naachi.voicememo").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        c.startActivity(new Intent().setClassName("com.naachi.voicememo", "com.naachi.voicememo.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         Thread.sleep(4000);
         if (Store.active(c) == null) tap(".*(録音|●).*");
         until("別アプリのマイク使用を検知", 30000, () -> Store.active(c) != null);
