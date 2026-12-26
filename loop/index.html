@@ -223,6 +223,22 @@ https://naachi0116-droid.github.io/Listening/loop/
 <audio id="au" preload="auto"></audio>
 
 <script>
+/* アプリ版（Android の専用アプリの中で開いたとき）：車のボタンと車の画面の表示を、アプリ側（LoopNative）に渡す */
+if(window.LoopNative){ (function(){
+  const H = {}; let md = null, st = "none";
+  const ms = {
+    setActionHandler(a, f){ H[a] = f; }, setPositionState(){},
+    get metadata(){ return md; },
+    set metadata(m){ md = m; try{ const art = (m && m.artwork && m.artwork[0] && m.artwork[0].src) || ""; LoopNative.setMeta(m ? (m.title||"") : "", m ? (m.artist||"") : "", m ? (m.album||"") : "", art.startsWith("data:") ? art : ""); }catch(e){} },
+    get playbackState(){ return st; },
+    set playbackState(s){ st = s; try{ LoopNative.setState(s === "playing"); }catch(e){} }
+  };
+  try{ Object.defineProperty(navigator, "mediaSession", {value: ms, configurable: true}); }catch(e){}
+  if(!window.MediaMetadata) window.MediaMetadata = function(o){ Object.assign(this, o || {}); };
+  window.__nativeMedia = a=>{ const f = H[a]; if(f) try{ f({action: a}); }catch(e){ console.warn(e); } };
+})(); }
+</script>
+<script>
 "use strict";
 const $ = s => document.querySelector(s);
 const sleep = ms => new Promise(r=>setTimeout(r, ms));

@@ -1,0 +1,25 @@
+name: Loop App APK
+on:
+  push:
+    paths: ["loopapp/**", ".github/workflows/loopapp.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.7" }
+      - name: Build
+        env: { BUILD_NO: "${{ github.run_number }}" }
+        run: gradle -p loopapp assembleRelease --no-daemon --stacktrace
+      - name: Publish APK
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cp loopapp/app/build/outputs/apk/release/app-release.apk loop-app.apk
+          gh release delete loopapp-latest --cleanup-tag -y || true
+          gh release create loopapp-latest loop-app.apk --title "ループリスニング アプリ版（最新）" --notes "ビルド ${{ github.run_number }}" --latest=false
