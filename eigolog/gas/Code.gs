@@ -1,0 +1,75 @@
+/**
+ * 英語学習スターター：シート連携（AI 不使用）
+ * スクリプト プロパティ：
+ *   TOKEN     アプリと同じ合言葉（必須。20文字以上）
+ *   SOURCE_ID 登録文の正本シートの ID（読み取りだけ）
+ *   TEST_ID   テスト用コピーの ID（履歴の書き込み先）
+ *   LIVE      "1" にしたときだけ、正本の学習履歴に書き込む
+ */
+function doPost(e) {
+  var out;
+  try {
+    var q = JSON.parse(e.postData.contents), p = PropertiesService.getScriptProperties();
+    var token = p.getProperty('TOKEN') || '';
+    if (token.length < 20 || q.token !== token) throw new Error('合言葉が違います');
+    var live = p.getProperty('LIVE') === '1';
+    var src = SpreadsheetApp.openById(p.getProperty('SOURCE_ID'));
+    if (q.action === 'status') out = status_(src, live ? src : SpreadsheetApp.openById(p.getProperty('TEST_ID')));
+    else if (q.action === 'problems') out = { items: problems_(src, Number(q.from), Math.min(50, Number(q.count) || 30)) };
+    else if (q.action === 'save') {
+      var lock = LockService.getScriptLock(); lock.waitLock(20000);
+      try { out = save_(live ? src : SpreadsheetApp.openById(p.getProperty('TEST_ID')), q.session); out.target = live ? '正本' : 'テスト用'; }
+      finally { lock.releaseLock(); }
+    } else throw new Error('不明な操作です');
+    out.ok = true;
+  } catch (err) { out = { ok: false, error: String(err.message || err) }; }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+function sheet_(ss, name) { var s = ss.getSheetByName(name); if (!s) throw new Error('シート「' + name + '」がありません'); return s; }
+/** 番号が文字で入っていても数で入っていても同じに扱う。空行は飛ばす */
+function int_(v) { var s = String(v == null ? '' : v).trim(); return /^\d+(\.0+)?$/.test(s) ? Math.round(Number(s)) : null; }
+
+function problems_(ss, from, count) {
+  if (!(from >= 1)) throw new Error('開始番号が正しくありません');
+  var seen = {}, all = [];
+  sheet_(ss, '登録文').getDataRange().getValues().slice(1).forEach(function (r) {
+    var n = int_(r[0]); if (n === null) return;
+    if (seen[n]) throw new Error(n + '番が重複しています'); seen[n] = true;
+    all.push({ no: n, ja: String(r[1]), en: String(r[2]) });
+  });
+  return all.filter(function (x) { return x.no >= from; }).slice(0, count);
+}
+function status_(src, histBook) {
+  var nums = sheet_(src, '登録文').getDataRange().getValues().slice(1).map(function (r) { return int_(r[0]); }).filter(function (n) { return n !== null; });
+  var rows = sheet_(histBook, '学習履歴').getDataRange().getDisplayValues().slice(1).filter(function (r) { return r[0]; });
+  var last = null, warn = '';
+  for (var i = rows.length - 1; i >= 0 && last === null; i--) last = int_(rows[i][6]);
+  if (last === null) throw new Error('終了番号の記録がありません');
+  if (rows.length && int_(rows[rows.length - 1][6]) === null) warn = '前回（' + rows[rows.length - 1][0] + ' ' + rows[rows.length - 1][2] + '）の終了番号が未記録です。開始番号を確認してください。';
+  var rest = nums.filter(function (n) { return n > last; });
+  return { last: last, next: rest.length ? Math.min.apply(null, rest) : last + 1, max: Math.max.apply(null, nums), remaining: rest.length, warning: warn };
+}
+/** 同じ id は同じ行を更新するので、再送しても二重に記録されない */
+function save_(ss, s) {
+  if (!/^\d{14}$/.test(s.id) || !/^\d{4}-\d\d-\d\d$/.test(s.date) || !/^\d\d:\d\d$/.test(s.start) || !/^(\d\d:\d\d)?$/.test(s.end) || !(s.minutes >= 0 && s.minutes < 600)) throw new Error('記録の形式が正しくありません');
+  var sh = sheet_(ss, '学習履歴'), tag = '[ID:' + s.id + ']', v = sh.getDataRange().getDisplayValues();
+  var row = 0, lastRow = 1, times = 0, day = 0, total = 0;
+  for (var i = 1; i < v.length; i++) {
+    if (!v[i][0]) continue;
+    lastRow = i + 1;
+    if (v[i][7].indexOf(tag) >= 0) { row = i + 1; continue; }
+    if (row) continue; // 自分の行より後は累計に含めない
+    var m = Number(v[i][4]) || 0; total += m;
+    if (v[i][0] === s.date) { day += m; times = Math.max(times, int_(v[i][1]) || 0); }
+  }
+  if (!row) row = lastRow + 1;
+  var endNo = int_(s.endNo);
+  var note = s.note + '。' + (endNo === null ? '終了番号は未確認。' : endNo + '番まで完了（本人入力）。') + tag;
+  sh.getRange(row, 1).setNumberFormat('@'); sh.getRange(row, 3, 1, 2).setNumberFormat('@');
+  var line = [s.date, times + 1, s.start, s.end, s.minutes, s.startNo, endNo === null ? '' : endNo, note, day + s.minutes, total + s.minutes];
+  sh.getRange(row, 1, 1, 10).setValues([line]);
+  SpreadsheetApp.flush();
+  var back = sh.getRange(row, 1, 1, 10).getDisplayValues()[0];
+  if (back[0] !== s.date || back[2] !== s.start || back[3] !== s.end || back[7] !== note) throw new Error('書き込み後の確認で一致しませんでした');
+  return { row: row };
+}

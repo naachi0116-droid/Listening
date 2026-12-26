@@ -1,0 +1,162 @@
+package com.naachi.eigolog;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.RemoteInput;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.media.AudioManager;
+import android.media.AudioRecordingConfiguration;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import java.util.List;
+import org.json.JSONObject;
+
+/** 端末のマイク使用状況だけを見て、音声会話の開始・終了を記録する。録音はしない */
+public class WatchService extends Service {
+    static final long GRACE = 3 * 60_000L, WAIT = 15 * 60_000L;
+    static volatile boolean running = false;
+    static void start(Context c, int from) { c.startForegroundService(new Intent(c, WatchService.class).setAction("watch").putExtra("from", from)); }
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private AudioManager am;
+    private Tracker t;
+    private PowerManager.WakeLock wake;
+    private String lastSeen = "";
+    private int from = 0;
+    private long beat = 0;
+
+    private final AudioManager.AudioRecordingCallback cb = new AudioManager.AudioRecordingCallback() {
+        @Override public void onRecordingConfigChanged(List<AudioRecordingConfiguration> l) { check(l); }
+    };
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            if (t == null) return;
+            check(am.getActiveRecordingConfigurations());
+            if (t != null) h.postDelayed(this, 15_000);
+        }
+    };
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override public int onStartCommand(Intent i, int flags, int id) {
+        String a = i == null || i.getAction() == null ? "" : i.getAction();
+        if (a.equals("answer")) { answer(i); return START_NOT_STICKY; }
+        if (a.equals("stop")) { manualStop(); return START_NOT_STICKY; }
+        if (!a.equals("watch")) { if (t == null) stopSelf(); return START_NOT_STICKY; }
+        if (t != null) return START_NOT_STICKY; // 二重起動しない
+        from = i.getIntExtra("from", 0);
+        am = getSystemService(AudioManager.class);
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("watch", "学習の計測中", NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel("done", "学習の記録", NotificationManager.IMPORTANCE_DEFAULT));
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1, notif("音声会話の開始を待っています"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        else startForeground(1, notif("音声会話の開始を待っています"));
+        wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "eigolog:watch");
+        wake.acquire(4 * 3600_000L);
+        t = new Tracker(System.currentTimeMillis(), GRACE, WAIT);
+        running = true; CarService.refresh();
+        Store.log(this, "監視開始（" + from + "番から）");
+        am.registerAudioRecordingCallback(cb, h);
+        h.post(tick);
+        return START_NOT_STICKY;
+    }
+
+    private PendingIntent svc(int rc, String action, int flags) {
+        return PendingIntent.getService(this, rc, new Intent(this, WatchService.class).setAction(action), flags);
+    }
+    private Notification notif(String text) {
+        return new Notification.Builder(this, "watch").setSmallIcon(android.R.drawable.ic_menu_recent_history)
+            .setContentTitle("英語学習").setContentText(text).setOngoing(true)
+            .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
+            .addAction(new Notification.Action.Builder(null, "■ 学習終了", svc(1, "stop", PendingIntent.FLAG_IMMUTABLE)).build()).build();
+    }
+
+    private void check(List<AudioRecordingConfiguration> l) {
+        if (t == null) return;
+        long now = System.currentTimeMillis();
+        StringBuilder sb = new StringBuilder();
+        for (AudioRecordingConfiguration c : l) sb.append(c.getClientAudioSource()).append(c.isClientSilenced() ? "(消音) " : " ");
+        String seen = "マイク使用[" + sb.toString().trim() + "] 通話モード" + am.getMode();
+        if (!seen.equals(lastSeen)) { Store.log(this, seen); lastSeen = seen; }
+        // 普通の電話中は学習とみなさない
+        boolean mic = !l.isEmpty() && am.getMode() != AudioManager.MODE_IN_CALL;
+        Tracker.State before = t.state, s = t.update(mic, now);
+        try {
+            if (before == Tracker.State.WAITING && s == Tracker.State.TALKING) {
+                Store.setActive(this, new JSONObject().put("id", Store.fmt("yyyyMMddHHmmss", now)).put("start", now).put("beat", now).put("from", from));
+                beat = now; Store.log(this, "会話開始を検知"); show("計測中 " + Store.fmt("HH:mm", now) + " から");
+            } else if (before != s && s == Tracker.State.PAUSED) { Store.log(this, "マイク停止。3分以内に再開しなければ終了"); show("会話の終了を確認中");
+            } else if (before == Tracker.State.PAUSED && s == Tracker.State.TALKING) { Store.log(this, "再開。同じ回として継続"); show("計測中"); }
+            if (s == Tracker.State.TALKING && now - beat >= 60_000) {
+                JSONObject a = Store.active(this);
+                if (a != null) { Store.setActive(this, a.put("beat", now)); beat = now; }
+            }
+            if (s == Tracker.State.ENDED) end(t.stopAt, "アプリが会話終了を自動検知");
+            if (before != s) CarService.refresh();
+            if (s == Tracker.State.EXPIRED) { Store.log(this, "15分以内に音声会話が始まらなかったため、記録せず終了"); close(); }
+        } catch (Exception e) { Store.log(this, "エラー: " + e); }
+    }
+    private void show(String s) { getSystemService(NotificationManager.class).notify(1, notif(s)); }
+
+    private void manualStop() {
+        try {
+            if (t != null && Store.active(this) != null) end(t.stopAt > 0 ? t.stopAt : System.currentTimeMillis(), "通知のボタンで終了");
+            else close();
+        } catch (Exception e) { Store.log(this, "エラー: " + e); close(); }
+    }
+    private void end(long at, String how) throws Exception {
+        JSONObject a = Store.active(this);
+        if (a != null) {
+            JSONObject s = Store.finish(this, a, at, false, how);
+            Store.log(this, how + " " + s.getString("start") + "〜" + s.getString("end") + "（" + s.getLong("minutes") + "分）");
+            ask(s);
+            SyncJob.schedule(this);
+        }
+        close();
+    }
+    /** 最終完了番号はアプリから見えないので、本人に聞く。答えがなければ空欄のまま */
+    private void ask(JSONObject s) throws Exception {
+        Notification.Action act = new Notification.Action.Builder(null, "最後に完了した番号", svc(2, "answer", PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+            .addRemoteInput(new RemoteInput.Builder("no").setLabel("例：" + (from + 2)).build()).build();
+        getSystemService(NotificationManager.class).notify(2, new Notification.Builder(this, "done")
+            .setSmallIcon(android.R.drawable.ic_menu_edit).setContentTitle("学習 " + s.getLong("minutes") + "分を記録しました")
+            .setContentText(s.opt("endNo") instanceof Integer ? s.getInt("endNo") + "番まで完了。違う場合は入力してください" : "何番まで完了しましたか？").addAction(act)
+            .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE)).build());
+    }
+    private void answer(Intent i) {
+        Bundle b = RemoteInput.getResultsFromIntent(i);
+        String v = b == null || b.getCharSequence("no") == null ? "" : b.getCharSequence("no").toString();
+        String msg = setEndNo(this, v);
+        getSystemService(NotificationManager.class).notify(2, new Notification.Builder(this, "done")
+            .setSmallIcon(android.R.drawable.ic_menu_edit).setContentTitle("英語学習").setContentText(msg).setTimeoutAfter(5000).build());
+        if (t == null) stopSelf();
+    }
+    static String setEndNo(Context c, String v) {
+        try {
+            int no = Integer.parseInt(v.replaceAll("[^0-9]", ""));
+            JSONObject s = new JSONObject(Store.p(c).getString("last", "{}"));
+            if (!s.has("id")) return "対象の記録がありません";
+            if (no < s.getInt("startNo") - 1 || no > s.getInt("startNo") + 60) return no + "番は開始番号と合いません。アプリで確認してください";
+            s.put("endNo", no); Store.enqueue(c, s);
+            Store.p(c).edit().putString("last", s.toString()).putInt("next", no + 1).commit(); CarService.refresh();
+            SyncJob.schedule(c); Store.log(c, "終了番号 " + no + "番を追記");
+            return no + "番まで完了、と記録します";
+        } catch (Exception e) { return "番号を読み取れませんでした"; }
+    }
+    private void close() {
+        t = null; running = false;
+        h.removeCallbacks(tick);
+        if (am != null) am.unregisterAudioRecordingCallback(cb);
+        if (wake != null && wake.isHeld()) wake.release();
+        stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); CarService.refresh();
+    }
+    @Override public void onDestroy() { if (t != null) { Store.log(this, "監視が途中で止められました"); close(); } super.onDestroy(); }
+}
