@@ -672,6 +672,8 @@ $("#bakIn").onchange = async e=>{
     let n = 0;
     for(const m of head.metas){ const b = byId[m.id]; if(b){ await DB.put("blobs", new Blob([await f.slice(b.start, b.start + b.x.size).arrayBuffer()], {type: b.x.type}), m.id); }
       await DB.put("meta", m); n++; st.textContent = `読み込んでいます… ${n}/${head.metas.length}`; }
+    // 開き直すときに、今の（空の）記録で上書きされないように、保存を止めてから書き込む
+    LS.set = ()=>{};
     for(const k in (head.ls || {})) try{ localStorage.setItem(k, head.ls[k]); }catch(_){}
     st.textContent = "読み込みました。開き直します…"; setTimeout(()=>location.reload(), 1200);
   }catch(err){ console.warn(err); st.textContent = "読み込めませんでした：" + (err.message||err); }
