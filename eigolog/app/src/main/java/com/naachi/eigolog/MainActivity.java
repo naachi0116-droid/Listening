@@ -29,7 +29,9 @@ public class MainActivity extends Activity {
     private TextView info, log;
     private EditText url, token, start, count, endNo;
     private LinearLayout set;
-    private Button go, first;
+    private Button go, first, end;
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable watchUi = this::showState;
     /** 登録文データの決まった場所：スマホの「ダウンロード」フォルダ、名前はこれ */
     static final String FILE = "登録文データ.json";
     private Voice voice; private boolean talk, front;
@@ -40,6 +42,8 @@ public class MainActivity extends Activity {
         info = text(v, "", 18);
         first = button(v, "登録文データを読み込む\n（ダウンロード ＞ " + FILE + "）", this::pick); first.setMinHeight(200); first.setVisibility(View.GONE);
         start = field(v, "開始番号", "", true); start.setTextSize(30);
+        end = button(v, "■ 学習を終了する", () -> { startService(new Intent(this, WatchService.class).setAction("stop")); ui.postDelayed(watchUi, 700); });
+        end.setTextSize(22); end.setMinHeight(180); end.setVisibility(View.GONE);
         go = button(v, "▶ ChatGPTで学習開始", this::begin); go.setTextSize(22); go.setMinHeight(220);
         button(v, "🎤 声で操作", () -> { talk = true; talkNow(); });
         endNo = field(v, "前回、最後に完了した番号", "", true);
@@ -73,7 +77,21 @@ public class MainActivity extends Activity {
         if (u != null) { read(u); return; }
         talk = Intent.ACTION_MAIN.equals(i.getAction()) && Store.p(this).getBoolean("voice", true);
     }
-    @Override protected void onPause() { front = false; hush(); super.onPause(); }
+    /** 計測中かどうかで、画面の案内とボタンを切り替える。画面を開いている間は2秒ごとに更新する */
+    private void showState() {
+        ui.removeCallbacks(watchUi);
+        boolean on = WatchService.running, was = end.getVisibility() == View.VISIBLE;
+        end.setVisibility(on ? View.VISIBLE : View.GONE);
+        go.setText(on ? "ChatGPTに問題をもう一度送る" : "▶ ChatGPTで学習開始");
+        if (on) {
+            JSONObject a = Store.active(this);
+            if (start.getText().length() == 0) start.setText("" + WatchService.runningFrom);
+            info.setText(a == null ? "準備できました。ChatGPTで音声会話を始めてください（まだ計測していません）"
+                : "学習時間を計測中（" + Store.fmt("HH:mm", a.optLong("start")) + " から）。音声会話を閉じると自動で終わります");
+            if (front) ui.postDelayed(watchUi, 2000);
+        } else if (was) { load(); refreshLog(); }
+    }
+    @Override protected void onPause() { front = false; ui.removeCallbacks(watchUi); hush(); super.onPause(); }
     private void hush() { if (voice != null) { voice.close(); voice = null; } }
 
     private void talkNow() {
@@ -135,7 +153,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume(); front = true; recover(); refreshLog();
-        if (WatchService.running) { info.setText("計測中です"); return; }
+        showState(); if (WatchService.running) return;
         load(); if (!Store.online(this)) talkNow(); // シート連携時は、番号の取得が済んでから話す
     }
     /** 監視が強制終了していたら、最後に確認できた時刻までを「推定」として残す */
@@ -182,7 +200,7 @@ public class MainActivity extends Activity {
     }
     private void watch(int from) {
         WatchService.start(this, from);
-        info.setText("監視を始めました。ChatGPT で音声会話を始めてください"); refreshLog();
+        refreshLog(); ui.postDelayed(watchUi, 500);
     }
     /** 共有で渡す。クリップボードにも入れておき、共有できない場合は貼り付けてもらう */
     private void share(String text) {

@@ -77,8 +77,11 @@ public class FlowTest {
         until("送信を自動で押す", 20000, () -> Store.p(c).getString("log", "").contains("送信ボタンを押しました"));
         until("音声会話を自動で押す", 20000, () -> Store.p(c).getString("log", "").contains("音声会話のボタンを押しました"));
         until("押したあとの会話開始を検知", 20000, () -> Store.active(c) != null);
-        mc.getTransportControls().pause();
-        until("車: 停止", 10000, () -> !WatchService.running);
+        c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        assertNotNull("計測中の案内", d.wait(Until.findObject(By.textContains("学習時間を計測中")), 10000));
+        assertNotNull("開始番号を表示", d.findObject(By.text("7")));
+        tap(".*学習を終了する.*");
+        until("画面のボタンで終了", 10000, () -> !WatchService.running);
         System.out.println(Store.p(c).getString("log", ""));
     }
 }

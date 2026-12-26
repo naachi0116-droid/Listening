@@ -24,6 +24,7 @@ import org.json.JSONObject;
 public class WatchService extends Service {
     static final long GRACE = 3 * 60_000L, WAIT = 15 * 60_000L;
     static volatile boolean running = false;
+    static volatile int runningFrom = 0;
     static void start(Context c, int from) { c.startForegroundService(new Intent(c, WatchService.class).setAction("watch").putExtra("from", from)); }
     private final Handler h = new Handler(Looper.getMainLooper());
     private AudioManager am;
@@ -62,7 +63,7 @@ public class WatchService extends Service {
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "eigolog:watch");
         wake.acquire(4 * 3600_000L);
         t = new Tracker(System.currentTimeMillis(), GRACE, WAIT);
-        running = true; CarService.refresh();
+        runningFrom = from; running = true; CarService.refresh();
         Store.log(this, "監視開始（" + from + "番から）");
         am.registerAudioRecordingCallback(cb, h);
         h.post(tick);
