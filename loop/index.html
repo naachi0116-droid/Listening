@@ -1583,8 +1583,13 @@ async function talkAI(){
     if(!r2.ok) throw new Error("接続できません（HTTP " + r2.status + "）");
     await pc.setRemoteDescription({type:"answer", sdp: await r2.text()});
   }catch(e){
-    console.warn(e); const msg = e.message || String(e);
-    endTalk(true); talkHint("🤖 AIにつなげませんでした：" + msg); setTimeout(()=>talkHint(""), 6000);
+    console.warn(e); let msg = e.message || String(e);
+    if(e.name === "NotAllowedError" || e.name === "SecurityError") msg = document.hidden ? "画面が消えている（アプリが裏にある）とマイクを使えません" : "マイクを使えませんでした（" + e.name + "）";
+    else if(e.name === "NotReadableError") msg = "マイクがほかのアプリで使われています";
+    logEv("AI会話：失敗 " + (e.name ? e.name + "：" : "") + msg);
+    endTalk(true);
+    try{ const u = new SpeechSynthesisUtterance("AIにつなげませんでした。" + msg.replace(/（.*?）/g, "")); u.lang = "ja-JP"; speechSynthesis.speak(u); }catch(_){}
+    if(cur) setTimeout(()=>au.play().catch(()=>{}), 4000); talkHint("🤖 AIにつなげませんでした：" + msg); setTimeout(()=>talkHint(""), 6000);
     toast("AIにつなげませんでした：" + msg, 5000);
   }
 }
