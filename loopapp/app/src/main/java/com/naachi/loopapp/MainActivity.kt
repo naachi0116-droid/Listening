@@ -26,31 +26,17 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private var fileCb: ValueCallback<Array<Uri>>? = null
     private var pendingMic: PermissionRequest? = null
-    private val URL = "https://naachi0116-droid.github.io/Listening/loop/?app=1"
-
-    inner class Bridge {
-        @JavascriptInterface fun setMeta(t: String, a: String, al: String, art: String) { runOnUiThread { LoopService.instance?.setMeta(t, a, al, art) } }
-        @JavascriptInterface fun setState(playing: Boolean) { runOnUiThread { LoopService.instance?.setPlaying(playing) } }
-        @JavascriptInterface fun version(): String = "1"
-    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         window.statusBarColor = Color.parseColor("#0f1115")
         WebView.setWebContentsDebuggingEnabled(true)
-        web = WebView(this)
-        web.setBackgroundColor(Color.parseColor("#0f1115"))
+        // WebView は常駐側が持っている（画面を閉じても音声・AI・車のボタンが動き続ける）。ここでは画面に貼るだけ
+        web = LoopService.ensureWeb(this)
+        (web.context as? android.content.MutableContextWrapper)?.baseContext = this
+        (web.parent as? android.view.ViewGroup)?.removeView(web)
         setContentView(web)
-        web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            databaseEnabled = true
-            mediaPlaybackRequiresUserGesture = false   // ハンドルのボタンから始めた AI の声も止められない
-            allowFileAccess = true
-            cacheMode = WebSettings.LOAD_DEFAULT
-        }
-        web.addJavascriptInterface(Bridge(), "LoopNative")
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                 val u = r.url
@@ -77,14 +63,12 @@ class MainActivity : Activity() {
                 return try { startActivityForResult(Intent.createChooser(i, "ファイルを選ぶ"), 9); true } catch (e: Exception) { fileCb = null; false }
             }
         }
-        // 車・イヤホンのボタン → 画面の中のアプリへ
-        LoopService.toWeb = { a -> runOnUiThread { web.evaluateJavascript("window.__nativeMedia && __nativeMedia('$a')", null) } }
         val need = mutableListOf<String>()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) need += Manifest.permission.RECORD_AUDIO
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) need += Manifest.permission.POST_NOTIFICATIONS
         if (need.isNotEmpty()) requestPermissions(need.toTypedArray(), 1)
         startForegroundService(Intent(this, LoopService::class.java))
-        if (b != null) web.restoreState(b) else web.loadUrl(URL)
+
     }
 
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) {
@@ -108,7 +92,6 @@ class MainActivity : Activity() {
         cb.onReceiveValue(if (list.isEmpty()) null else list.toTypedArray())
     }
 
-    override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); web.saveState(o) }
 
     // 戻るボタンではアプリを閉じずに裏へ（再生を続ける）
     @Deprecated("Deprecated in Java")
@@ -116,9 +99,8 @@ class MainActivity : Activity() {
 
     // 画面が消えても web.onPause() は呼ばない（呼ぶと音声や AI 会話が止まる）
     override fun onDestroy() {
-        LoopService.toWeb = null
-        if (isFinishing) stopService(Intent(this, LoopService::class.java))
-        web.destroy()
+        (web.parent as? android.view.ViewGroup)?.removeView(web)
+        (web.context as? android.content.MutableContextWrapper)?.baseContext = applicationContext
         super.onDestroy()
     }
 }

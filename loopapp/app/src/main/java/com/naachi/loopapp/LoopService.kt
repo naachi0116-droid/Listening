@@ -28,8 +28,35 @@ import android.util.Base64
 class LoopService : MediaBrowserService() {
     companion object {
         var instance: LoopService? = null
-        var toWeb: ((String) -> Unit)? = null
         private const val CH = "loop"
+        const val URL = "https://naachi0116-droid.github.io/Listening/loop/?app=1"
+        /** 画面（アクティビティ）が閉じても消えないように、WebView はここ（常駐側）で持つ */
+        var web: android.webkit.WebView? = null
+        val ui = android.os.Handler(android.os.Looper.getMainLooper())
+
+        class Bridge {
+            @android.webkit.JavascriptInterface fun setMeta(t: String, a: String, al: String, art: String) { ui.post { instance?.setMeta(t, a, al, art) } }
+            @android.webkit.JavascriptInterface fun setState(playing: Boolean) { ui.post { instance?.setPlaying(playing) } }
+            @android.webkit.JavascriptInterface fun version(): String = "2"
+        }
+
+        @android.annotation.SuppressLint("SetJavaScriptEnabled")
+        fun ensureWeb(ctx: android.content.Context): android.webkit.WebView {
+            web?.let { return it }
+            val w = android.webkit.WebView(android.content.MutableContextWrapper(ctx.applicationContext))
+            w.setBackgroundColor(android.graphics.Color.parseColor("#0f1115"))
+            w.settings.apply {
+                javaScriptEnabled = true; domStorageEnabled = true; databaseEnabled = true
+                mediaPlaybackRequiresUserGesture = false; allowFileAccess = true
+            }
+            w.addJavascriptInterface(Bridge(), "LoopNative")
+            w.loadUrl(URL)
+            web = w
+            return w
+        }
+
+        /** 車・イヤホンのボタン → WebView の中のアプリへ */
+        fun toWeb(a: String) { ui.post { web?.evaluateJavascript("window.__nativeMedia && __nativeMedia('$a')", null) } }
     }
 
     lateinit var session: MediaSession
@@ -85,7 +112,9 @@ class LoopService : MediaBrowserService() {
         }
     }
 
-    private fun send(a: String) { toWeb?.invoke(a) }
+    private fun send(a: String) {
+        if (web == null) { ensureWeb(this); ui.postDelayed({ toWeb(a) }, 4000) } else toWeb(a)
+    }
 
     private fun note(): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -141,6 +170,8 @@ class LoopService : MediaBrowserService() {
     override fun onDestroy() {
         try { wake?.release() } catch (e: Exception) { }
         session.release(); instance = null
+        try { web?.destroy() } catch (e: Exception) { }
+        web = null
         super.onDestroy()
     }
 }
