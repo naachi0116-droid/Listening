@@ -1,0 +1,71 @@
+package com.naachi.eigolog;
+
+import static org.junit.Assert.*;
+import android.content.*;
+import android.media.MediaMetadata;
+import android.media.browse.MediaBrowser;
+import android.media.session.*;
+import android.os.*;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.*;
+import java.util.concurrent.*;
+import java.util.regex.Pattern;
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+/** 仮想端末での通し確認。マイクを使う「別アプリ」として、ボイスメモを使う */
+@RunWith(AndroidJUnit4.class)
+public class FlowTest {
+    private final Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+    private final UiDevice d = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+    private MediaController mc;
+    private void until(String what, long ms, Callable<Boolean> f) throws Exception {
+        for (long e = SystemClock.elapsedRealtime() + ms; SystemClock.elapsedRealtime() < e; Thread.sleep(500)) if (f.call()) { System.out.println("OK " + what); return; }
+        fail(what + "\n" + Store.p(c).getString("log", ""));
+    }
+    private String title() { MediaMetadata m = mc.getMetadata(); return m == null ? "" : m.getString(MediaMetadata.METADATA_KEY_TITLE); }
+    private void tap(String re) throws Exception { UiObject2 o = d.wait(Until.findObject(By.text(Pattern.compile(re, Pattern.DOTALL))), 15000); assertNotNull(re, o); o.click(); }
+
+    @Test public void flow() throws Exception {
+        Store.p(c).edit().clear().commit();
+        StringBuilder b = new StringBuilder("{\"token\":\"t\",\"next\":5,\"items\":[");
+        for (int i = 1; i < 41; i++) b.append(i > 1 ? "," : "").append("[").append(i).append(",\"見本").append(i).append("\",\"Sample ").append(i).append(".\"]");
+        assertEquals(40, Store.load(c, b.append("]}").toString()));
+        assertEquals(30, Store.items(c, 5, 30).size());
+
+        CountDownLatch up = new CountDownLatch(1); MediaBrowser[] mb = new MediaBrowser[1];
+        new Handler(Looper.getMainLooper()).post(() -> { mb[0] = new MediaBrowser(c, new ComponentName(c, CarService.class), new MediaBrowser.ConnectionCallback() {
+            @Override public void onConnected() { mc = new MediaController(c, mb[0].getSessionToken()); up.countDown(); } }, null); mb[0].connect(); });
+        assertTrue("車載画面に接続", up.await(15, TimeUnit.SECONDS));
+        until("車: 次の番号を表示", 5000, () -> title().contains("5番"));
+        mc.getTransportControls().play();
+        until("車: 計測待ち", 10000, () -> WatchService.running && title().contains("待って"));
+
+        c.startActivity(c.getPackageManager().getLaunchIntentForPackage("com.naachi.voicememo").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        Thread.sleep(4000);
+        if (Store.active(c) == null) tap(".*(録音|●).*");
+        until("別アプリのマイク使用を検知", 30000, () -> Store.active(c) != null);
+        mc.getTransportControls().skipToNext(); Thread.sleep(1500); mc.getTransportControls().skipToNext();
+        until("車: 完了番号の変更", 5000, () -> title().equals("6番まで完了"));
+        Thread.sleep(65000);
+        assertNotNull("1分以上続けても計測中", Store.active(c));
+        d.sleep(); // 画面を消す。ボイスメモはここで録音を止める作りなので、マイク停止にもなる
+        long stopped = System.currentTimeMillis();
+        until("3分後に終了を確定", 230000, () -> Store.last(c) != null);
+        JSONObject s = Store.last(c);
+        assertTrue(s.toString(), Math.abs(stopped - new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm") {{ setTimeZone(java.util.TimeZone.getTimeZone("Europe/Amsterdam")); }}
+            .parse(s.getString("date") + " " + s.getString("end")).getTime()) < 75000);
+        assertEquals(6, s.getInt("endNo")); assertEquals(7, Store.next(c)); assertEquals(1, Store.pending(c)); assertFalse(WatchService.running);
+        until("車: 結果を表示", 5000, () -> title().contains("分を記録"));
+
+        d.wakeUp(); d.executeShellCommand("wm dismiss-keyguard");
+        c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        tap(".*学習開始.*");
+        until("問題の取得と監視開始", 15000, () -> Store.p(c).getString("log", "").contains("7〜36番を取得（30問）") && WatchService.running);
+        mc.getTransportControls().pause();
+        until("車: 停止", 10000, () -> !WatchService.running);
+        System.out.println(Store.p(c).getString("log", ""));
+    }
+}

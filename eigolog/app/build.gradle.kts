@@ -8,6 +8,7 @@ android {
         applicationId = "com.naachi.eigolog"
         minSdk = 29
         targetSdk = 34
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = (System.getenv("BUILD_NO") ?: "1").toInt()
         versionName = "0." + (System.getenv("BUILD_NO") ?: "1")
     }
@@ -30,4 +31,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+dependencies {
+    androidTestImplementation("androidx.test:runner:1.5.2")
+    androidTestImplementation("androidx.test.ext:junit:1.1.5")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.2.0")
 }

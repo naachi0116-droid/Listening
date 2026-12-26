@@ -1,0 +1,33 @@
+name: Eigo Log Test
+on:
+  push:
+    paths: ["eigolog/**", ".github/workflows/eigolog-test.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.7" }
+      - run: gradle -p eigolog assembleDebug assembleDebugAndroidTest --no-daemon
+      - run: gh release download memo-latest --pattern "*.apk" --dir memoapk
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb install -g memoapk/voice-memo.apk
+            adb install -g eigolog/app/build/outputs/apk/debug/app-debug.apk
+            adb install -g eigolog/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w com.naachi.eigolog.test/androidx.test.runner.AndroidJUnitRunner | tee out.txt
+            adb logcat -d -s System.out AndroidRuntime | tail -80
+            grep -q "^OK (" out.txt
