@@ -235,7 +235,13 @@ if(window.LoopNative){ (function(){
   };
   try{ Object.defineProperty(navigator, "mediaSession", {value: ms, configurable: true}); }catch(e){}
   if(!window.MediaMetadata) window.MediaMetadata = function(o){ Object.assign(this, o || {}); };
-  window.__nativeMedia = a=>{ const f = H[a]; if(f) try{ f({action: a}); }catch(e){ console.warn(e); } };
+  window.__nativeMedia = a=>{
+    // 車の画面（Android Auto）に置いた自分のボタン
+    if(a.startsWith("custom:")){ const c = a.slice(7); try{
+      logEv("車の画面：" + ({ai:"AIに質問", slow:"遅く", fast:"速く", normal:"標準の速さ"}[c] || c));
+      if(c === "ai") talkAI(); else if(c === "slow") setRate(S.rate - 0.1); else if(c === "fast") setRate(S.rate + 0.1); else if(c === "normal") setRate(1);
+      if(c !== "ai") toast("速さ " + S.rate.toFixed(2) + "x"); }catch(e){ console.warn(e); } return; }
+    const f = H[a]; if(f) try{ f({action: a}); }catch(e){ console.warn(e); } };
 })(); }
 </script>
 <script>

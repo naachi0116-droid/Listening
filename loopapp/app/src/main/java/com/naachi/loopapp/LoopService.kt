@@ -5,7 +5,6 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -13,6 +12,8 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.media.browse.MediaBrowser
+import android.service.media.MediaBrowserService
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -24,7 +25,7 @@ import android.util.Base64
  * ・車の画面に出す文字（曲名＝英文、アーティスト＝和訳）と画像を受け取って車に送る
  * ・マイクの種類も付けておくので、画面が消えていても「次」2回で AI と話せる
  */
-class LoopService : Service() {
+class LoopService : MediaBrowserService() {
     companion object {
         var instance: LoopService? = null
         var toWeb: ((String) -> Unit)? = null
@@ -37,7 +38,12 @@ class LoopService : Service() {
     private var art: android.graphics.Bitmap? = null
     private var wake: PowerManager.WakeLock? = null
 
-    override fun onBind(i: Intent?): IBinder? = null
+    // Android Auto の「メディア」にこのアプリを出すための入口（中身の一覧は「今の教材」1つだけ）
+    override fun onGetRoot(pkg: String, uid: Int, hints: android.os.Bundle?) : MediaBrowserService.BrowserRoot = MediaBrowserService.BrowserRoot("root", null)
+    override fun onLoadChildren(parent: String, result: MediaBrowserService.Result<MutableList<MediaBrowser.MediaItem>>) {
+        val d = android.media.MediaDescription.Builder().setMediaId("now").setTitle(title.ifBlank { "ループリスニング" }).setSubtitle("今の教材を再生").build()
+        result.sendResult(mutableListOf(MediaBrowser.MediaItem(d, MediaBrowser.MediaItem.FLAG_PLAYABLE)))
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -53,9 +59,12 @@ class LoopService : Service() {
                 override fun onSkipToPrevious() { send("previoustrack") }
                 override fun onFastForward() { send("seekforward") }
                 override fun onRewind() { send("seekbackward") }
+                override fun onPlayFromMediaId(id: String?, extras: android.os.Bundle?) { send("play") }
+                override fun onCustomAction(action: String, extras: android.os.Bundle?) { send("custom:$action") }
             })
             isActive = true
         }
+        sessionToken = session.sessionToken
         pushState()
         // 画面が消えてもアプリの中身（音声・AI会話）が止まらないように、CPU だけ起こしておく（画面は消えたまま）
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "loop:play").apply { setReferenceCounted(false) }
@@ -117,7 +126,13 @@ class LoopService : Service() {
         val acts = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
             PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_STOP or
             PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND
-        session.setPlaybackState(PlaybackState.Builder().setActions(acts)
+        // 車の画面（Android Auto）に出す自分のボタン：AIに質問・遅く・標準・速く
+        val b = PlaybackState.Builder().setActions(acts)
+            .addCustomAction(PlaybackState.CustomAction.Builder("ai", "AIに質問", R.drawable.ic_ai).build())
+            .addCustomAction(PlaybackState.CustomAction.Builder("slow", "遅く", R.drawable.ic_slow).build())
+            .addCustomAction(PlaybackState.CustomAction.Builder("normal", "標準の速さ", R.drawable.ic_normal).build())
+            .addCustomAction(PlaybackState.CustomAction.Builder("fast", "速く", R.drawable.ic_fast).build())
+        session.setPlaybackState(b
             .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f).build())
     }
 

@@ -18,6 +18,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <service android:name=".LoopService" android:exported="false" android:foregroundServiceType="mediaPlayback|microphone" />
+        <service android:name=".LoopService" android:exported="true" android:foregroundServiceType="mediaPlayback|microphone">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
     </application>
 </manifest>
