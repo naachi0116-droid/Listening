@@ -186,6 +186,7 @@ https://naachi0116-droid.github.io/Listening/loop/
     <input id="sKey" type="password" placeholder="sk-...">
     <button class="btn" id="sKeyCopy" type="button" style="width:100%;margin-top:6px">📋 このキーをコピー（ほかのアプリに貼るとき）</button>
     <p class="small">同じサイトの英作文アプリやながらリスニングに入れたキーがあれば自動で使います。費用はスクリプト作成が音声1分あたり約0.6セント（16分で約10セント）、和訳はほぼ無料です。</p>
+    <button class="btn" id="bReload" type="button" style="width:100%">🔄 アプリを最新の版に更新する</button>
     <label>引っ越し（Chrome版 ⇄ アプリ版）</label>
     <p class="small" style="margin:2px 0 6px">教材（音声・スクリプト・区切り・和訳）、勉強時間、単語・解説、設定（APIキーを含む）を1つのファイルにまとめて、もう一方に読み込めます。</p>
     <button class="btn" id="bakOut" type="button" style="width:100%">📦 全部を1つのファイルに書き出す</button>
@@ -646,6 +647,7 @@ setInterval(()=>{ LS.set("ll_study", ST); }, 15000);
 au.addEventListener("pause", ()=>{ stTick(); LS.set("ll_study", ST); });
 addEventListener("pagehide", ()=>{ stTick(); LS.set("ll_study", ST); });
 /* 引っ越し：教材・記録・設定をまるごと1ファイルにする（LLBK1 + 見出しの長さ10桁 + 見出しJSON + 音声を順に） */
+$("#bReload").onclick = async ()=>{ try{ const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); }catch(e){} location.reload(); };
 $("#bakOut").onclick = async ()=>{
   const st = $("#bakStat"), b = $("#bakOut"); if(b.disabled) return; b.disabled = true;
   try{
