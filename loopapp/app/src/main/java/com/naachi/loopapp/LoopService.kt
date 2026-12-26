@@ -37,7 +37,8 @@ class LoopService : MediaBrowserService() {
         class Bridge {
             @android.webkit.JavascriptInterface fun setMeta(t: String, a: String, al: String, art: String) { ui.post { instance?.setMeta(t, a, al, art) } }
             @android.webkit.JavascriptInterface fun setState(playing: Boolean) { ui.post { instance?.setPlaying(playing) } }
-            @android.webkit.JavascriptInterface fun version(): String = "2"
+            @android.webkit.JavascriptInterface fun setLibrary(json: String) { ui.post { instance?.setLibrary(json) } }
+            @android.webkit.JavascriptInterface fun version(): String = "3"
         }
 
         @android.annotation.SuppressLint("SetJavaScriptEnabled")
@@ -68,8 +69,24 @@ class LoopService : MediaBrowserService() {
     // Android Auto の「メディア」にこのアプリを出すための入口（中身の一覧は「今の教材」1つだけ）
     override fun onGetRoot(pkg: String, uid: Int, hints: android.os.Bundle?) : MediaBrowserService.BrowserRoot = MediaBrowserService.BrowserRoot("root", null)
     override fun onLoadChildren(parent: String, result: MediaBrowserService.Result<MutableList<MediaBrowser.MediaItem>>) {
-        val d = android.media.MediaDescription.Builder().setMediaId("now").setTitle(title.ifBlank { "ループリスニング" }).setSubtitle("今の教材を再生").build()
-        result.sendResult(mutableListOf(MediaBrowser.MediaItem(d, MediaBrowser.MediaItem.FLAG_PLAYABLE)))
+        val out = mutableListOf<MediaBrowser.MediaItem>()
+        val d = android.media.MediaDescription.Builder().setMediaId("now").setTitle("▶ 今の教材を続ける").setSubtitle(title.ifBlank { "前回の続き" }).build()
+        out += MediaBrowser.MediaItem(d, MediaBrowser.MediaItem.FLAG_PLAYABLE)
+        // ライブラリの教材（アプリから送られてきた一覧、最近開いた順）
+        try {
+            val a = org.json.JSONArray(lib)
+            for (i in 0 until a.length()) { val o = a.getJSONObject(i)
+                val dd = android.media.MediaDescription.Builder().setMediaId("item:" + o.optString("id")).setTitle(o.optString("t")).setSubtitle(o.optString("s")).build()
+                out += MediaBrowser.MediaItem(dd, MediaBrowser.MediaItem.FLAG_PLAYABLE) }
+        } catch (e: Exception) { }
+        result.sendResult(out)
+    }
+    private var lib = "[]"
+    fun setLibrary(json: String) {
+        if (json == lib) return
+        lib = json
+        getSharedPreferences("loop", MODE_PRIVATE).edit().putString("lib", json).apply()
+        try { notifyChildrenChanged("root") } catch (e: Exception) { }
     }
 
     override fun onCreate() {
@@ -86,12 +103,14 @@ class LoopService : MediaBrowserService() {
                 override fun onSkipToPrevious() { send("previoustrack") }
                 override fun onFastForward() { send("seekforward") }
                 override fun onRewind() { send("seekbackward") }
-                override fun onPlayFromMediaId(id: String?, extras: android.os.Bundle?) { send("play") }
+                override fun onPlayFromMediaId(id: String?, extras: android.os.Bundle?) {
+                    if (id != null && id.startsWith("item:")) send("open:" + id.removePrefix("item:")) else send("play") }
                 override fun onCustomAction(action: String, extras: android.os.Bundle?) { send("custom:$action") }
             })
             isActive = true
         }
         sessionToken = session.sessionToken
+        lib = getSharedPreferences("loop", MODE_PRIVATE).getString("lib", "[]") ?: "[]"
         pushState()
         // 画面が消えてもアプリの中身（音声・AI会話）が止まらないように、CPU だけ起こしておく（画面は消えたまま）
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "loop:play").apply { setReferenceCounted(false) }

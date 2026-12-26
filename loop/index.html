@@ -247,6 +247,9 @@ if(window.LoopNative){ (function(){
       logEv("車の画面：" + ({ai:"AIに質問", slow:"遅く", fast:"速く", normal:"標準の速さ"}[c] || c));
       if(c === "ai") talkAI(); else if(c === "slow") setRate(S.rate - 0.1); else if(c === "fast") setRate(S.rate + 0.1); else if(c === "normal") setRate(1);
       if(c !== "ai") toast("速さ " + S.rate.toFixed(2) + "x"); }catch(e){ console.warn(e); } return; }
+    // 車の画面の一覧から選んだ教材を開いて再生
+    if(a.startsWith("open:")){ const id = a.slice(5); (async ()=>{ try{ if(!metas.length) await loadLib(); const m = metas.find(x=>x.id === id);
+      if(!m){ logEv("車の画面：教材が見つかりません"); return; } logEv("車の画面：「" + m.title + "」を開いて再生"); await openItem(id); setTimeout(()=>au.play().catch(()=>{}), 500); sendLibToCar(); }catch(e){ console.warn(e); } })(); return; }
     // まだ何も開いていないとき（アプリを開き直した直後など）は、前回の続きの教材を開いて再生する
     if(!cur && (a === "play" || a === "nexttrack" || a === "previoustrack")){
       (async ()=>{ try{ if(!metas.length) await loadLib();
@@ -307,7 +310,15 @@ function numFirst(t){ const x = (t||"").match(/^(.*?)\s*[（(](\d+)\s*\/\s*(\d+)
 function cleanName(n){ return n.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").replace(/\s*\(\d+\)$/, "").trim(); }
 function guessTag(n){ if(/bbc|6.?minute|global.?news|learning.?english/i.test(n)) return "BBC"; if(/podcast/i.test(n)) return "ポッドキャスト"; return ""; }
 function mediaDuration(url){ return new Promise(res=>{ const a = new Audio(); a.preload = "metadata"; a.onloadedmetadata = ()=>res(a.duration||0); a.onerror = ()=>res(0); a.src = url; setTimeout(()=>res(0), 8000); }); }
-async function loadLib(){ metas = (await DB.all("meta")) || []; renderLib(); try{ renderStudy(); }catch(e){} }
+async function loadLib(){ metas = (await DB.all("meta")) || []; renderLib(); try{ renderStudy(); }catch(e){} sendLibToCar(); }
+// アプリ版：車の画面（Android Auto）に教材の一覧を出す（最近開いた順）
+function sendLibToCar(){
+  try{ if(!window.LoopNative || typeof LoopNative.setLibrary !== "function") return;
+    const list = metas.slice().sort((a,b)=>(b.openedAt||0)-(a.openedAt||0) || (b.addedAt||0)-(a.addedAt||0)).slice(0, 80).map(m=>({id: m.id, t: numFirst(m.title || ""),
+      s: [m.duration ? fmtDur(m.duration) : "", m.script && m.script.length ? "スクリプトあり" : "", ST.files && ST.files[m.id] ? "⏱" + fmtT(ST.files[m.id]) : ""].filter(Boolean).join("・")}));
+    LoopNative.setLibrary(JSON.stringify(list)); }catch(e){ console.warn(e); }
+}
+function fmtDur(sec){ sec = Math.round(sec||0); const h = Math.floor(sec/3600), m = Math.floor(sec%3600/60), x = sec%60; return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); }
 function renderLib(){
   const tags = [...new Set(metas.map(m=>m.tag).filter(Boolean))].sort();
   $("#tags").innerHTML = ['<span class="chip'+(tagFilter===""?" on":"")+'" data-t="">すべて</span>'].concat(tags.map(t=>'<span class="chip'+(tagFilter===t?" on":"")+'" data-t="'+esc(t)+'">'+esc(t)+'</span>')).join("");
