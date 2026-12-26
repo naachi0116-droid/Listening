@@ -77,6 +77,17 @@ public class FlowTest {
         until("送信を自動で押す", 20000, () -> Store.p(c).getString("log", "").contains("送信ボタンを押しました"));
         until("音声会話を自動で押す", 20000, () -> Store.p(c).getString("log", "").contains("音声会話のボタンを押しました"));
         until("押したあとの会話開始を検知", 20000, () -> Store.active(c) != null);
+        // 車のボタンでスピーチ録音。ChatGPT（代役）がマイクを使っている間は待ち、閉じたら自動で始まる
+        Speech.allowSilence = true; int had = Speech.list(c).size();
+        mc.getTransportControls().sendCustomAction("speech", null);
+        Thread.sleep(3000); assertEquals("ChatGPT使用中は録音を始めない", Speech.State.WAITING, Speech.state);
+        d.executeShellCommand("am force-stop com.openai.chatgpt");
+        until("ChatGPTが閉じたら録音開始", 15000, () -> Speech.state == Speech.State.RECORDING);
+        Thread.sleep(6000); mc.getTransportControls().sendCustomAction("speech", null);
+        until("録音をフォルダに保存", 15000, () -> Speech.state == Speech.State.IDLE && Speech.message.startsWith("保存しました"));
+        assertEquals(had + 1, Speech.list(c).size()); assertNotNull("録音も同じ回の学習として計測", Store.active(c)); assertEquals(0, Speech.dir(c).list().length);
+        android.media.MediaPlayer mp = new android.media.MediaPlayer(); mp.setDataSource(c, android.net.Uri.parse(Speech.list(c).get(0)[1])); mp.prepare();
+        assertTrue("長さ " + mp.getDuration(), mp.getDuration() > 4500 && mp.getDuration() < 9000); mp.release(); System.out.println("OK 保存した録音を再生できる");
         c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
         assertNotNull("計測中の案内", d.wait(Until.findObject(By.textContains("学習時間を計測中")), 10000));
         assertNotNull("開始番号を表示", d.findObject(By.text("7")));

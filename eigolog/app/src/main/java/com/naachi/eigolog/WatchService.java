@@ -50,16 +50,13 @@ public class WatchService extends Service {
     @Override public int onStartCommand(Intent i, int flags, int id) {
         String a = i == null || i.getAction() == null ? "" : i.getAction();
         if (a.equals("answer")) { answer(i); return START_NOT_STICKY; }
+        if (a.equals("speech")) { speech(); return START_NOT_STICKY; }
         if (a.equals("stop")) { manualStop(); return START_NOT_STICKY; }
-        if (!a.equals("watch")) { if (t == null) stopSelf(); return START_NOT_STICKY; }
+        if (!a.equals("watch")) { if (t == null && sp == null) stopSelf(); return START_NOT_STICKY; }
         if (t != null) return START_NOT_STICKY; // 二重起動しない
         from = i.getIntExtra("from", 0);
         am = getSystemService(AudioManager.class);
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel("watch", "学習の計測中", NotificationManager.IMPORTANCE_LOW));
-        nm.createNotificationChannel(new NotificationChannel("done", "学習の記録", NotificationManager.IMPORTANCE_DEFAULT));
-        if (Build.VERSION.SDK_INT >= 34) startForeground(1, notif("音声会話の開始を待っています"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        else startForeground(1, notif("音声会話の開始を待っています"));
+        front("音声会話の開始を待っています");
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "eigolog:watch");
         wake.acquire(4 * 3600_000L);
         t = new Tracker(System.currentTimeMillis(), GRACE, WAIT);
@@ -70,6 +67,31 @@ public class WatchService extends Service {
         return START_NOT_STICKY;
     }
 
+    private Speech sp;
+    /** スマホの画面から始めたときはマイクも使える種類で常駐し、あとで車のボタンから録音できるようにする */
+    private void front(String text) {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("watch", "学習の計測中", NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel("done", "学習の記録", NotificationManager.IMPORTANCE_DEFAULT));
+        int other = Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0;
+        boolean mic = checkSelfPermission("android.permission.RECORD_AUDIO") == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        try { if (mic && Build.VERSION.SDK_INT >= 30) { startForeground(1, notif(text), other | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE); return; } }
+        catch (RuntimeException e) { Store.log(this, "この開始方法では録音できません（計測のみ）"); }
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1, notif(text), other); else startForeground(1, notif(text));
+    }
+    /** 押すたびに、スピーチ録音の開始と終了を切り替える */
+    private void speech() {
+        if (sp != null && Speech.state != Speech.State.IDLE) { sp.end(); return; }
+        if (t == null) front("スピーチの準備中");
+        sp = new Speech(this, () -> {
+            CarService.refresh();
+            if (Speech.state != Speech.State.IDLE) { show("スピーチ: " + Speech.message); return; }
+            sp = null;
+            getSystemService(NotificationManager.class).notify(3, new Notification.Builder(this, "done").setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("英語スピーチ").setContentText(Speech.message).build());
+            if (t == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); } else show(Store.active(this) == null ? "音声会話の開始を待っています" : "計測中");
+        });
+        sp.begin(); CarService.refresh();
+    }
     private PendingIntent svc(int rc, String action, int flags) {
         return PendingIntent.getService(this, rc, new Intent(this, WatchService.class).setAction(action), flags);
     }
@@ -77,6 +99,7 @@ public class WatchService extends Service {
         return new Notification.Builder(this, "watch").setSmallIcon(android.R.drawable.ic_menu_recent_history)
             .setContentTitle("英語学習").setContentText(text).setOngoing(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
+            .addAction(new Notification.Action.Builder(null, "● スピーチ録音 開始／終了", svc(3, "speech", PendingIntent.FLAG_IMMUTABLE)).build())
             .addAction(new Notification.Action.Builder(null, "■ 学習終了", svc(1, "stop", PendingIntent.FLAG_IMMUTABLE)).build()).build();
     }
 
@@ -157,7 +180,8 @@ public class WatchService extends Service {
         h.removeCallbacks(tick);
         if (am != null) am.unregisterAudioRecordingCallback(cb);
         if (wake != null && wake.isHeld()) wake.release();
-        stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); CarService.refresh();
+        if (sp == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); } // 録音中なら、保存が終わるまで止めない
+        CarService.refresh();
     }
-    @Override public void onDestroy() { if (t != null) { Store.log(this, "監視が途中で止められました"); close(); } super.onDestroy(); }
+    @Override public void onDestroy() { if (sp != null) sp.end(); if (t != null) { Store.log(this, "監視が途中で止められました"); close(); } super.onDestroy(); }
 }

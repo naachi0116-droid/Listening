@@ -43,7 +43,7 @@ public class CarService extends MediaBrowserService {
             @Override public void onStop() { stop(); }
             @Override public void onSkipToNext() { number(1); }
             @Override public void onSkipToPrevious() { number(-1); }
-            @Override public void onCustomAction(String a, Bundle b) { if (a.equals("end")) stop(); }
+            @Override public void onCustomAction(String a, Bundle b) { if (a.equals("end")) stop(); if (a.equals("speech")) speech(); }
         });
         session.setActive(true);
         setSessionToken(session.getSessionToken());
@@ -60,6 +60,10 @@ public class CarService extends MediaBrowserService {
         try { startService(new Intent(this, WatchService.class).setAction("stop")); }
         catch (Exception e) { Store.log(this, "車からの終了に失敗: " + e); }
     }
+    private void speech() {
+        try { Intent i = new Intent(this, WatchService.class).setAction("speech"); if (WatchService.running) startService(i); else startForegroundService(i); }
+        catch (Exception e) { Store.log(this, "車からの録音に失敗: " + e); }
+    }
     private void number(int d) { Store.log(this, "車で番号変更: " + Store.shiftEndNo(this, d)); draw(); }
 
     private void draw() {
@@ -75,12 +79,17 @@ public class CarService extends MediaBrowserService {
             title = last.optLong("minutes") + "分を記録しました";
             sub = no instanceof Integer ? no + "番まで完了" : "次のボタンで完了番号を入力（未入力）";
         } else { title = "次は " + Store.next(this) + "番から"; sub = "再生ボタンで計測を始めます"; }
+        if (Speech.state != Speech.State.IDLE) {
+            title = Speech.state == Speech.State.RECORDING ? "スピーチを録音中" : "スピーチの準備"; sub = Speech.message;
+            pos = Speech.startedAt > 0 ? System.currentTimeMillis() - Speech.startedAt : 0;
+        }
         session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, sub).putString(MediaMetadata.METADATA_KEY_ALBUM, "英語学習スターター").build());
         PlaybackState.Builder s = new PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP
                 | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
             .setState(on ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, pos, on && a != null ? 1f : 0f);
+        s.addCustomAction(new PlaybackState.CustomAction.Builder("speech", Speech.state == Speech.State.IDLE ? "スピーチを録音" : "録音を終了", R.drawable.ic_rec).build());
         if (on) s.addCustomAction(new PlaybackState.CustomAction.Builder("end", "学習終了", R.drawable.ic_end).build());
         session.setPlaybackState(s.build());
     }

@@ -29,6 +29,15 @@ public class GptHelper extends AccessibilityService {
         String s = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         return s != null && s.contains(c.getPackageName() + "/");
     }
+    private static final Pattern END = Pattern.compile("(?i)^((end|close|exit|stop).*(voice|conversation|call|chat)|(音声|会話|ボイス).*(終了|閉じ|停止).*|終了)$");
+    /** スピーチ録音のボタンを押したときだけ、ChatGPT が前面にあれば音声会話を閉じる */
+    static void endVoice() {
+        GptHelper g = me; if (g == null) return;
+        AccessibilityNodeInfo r = g.getRootInActiveWindow();
+        if (r == null || !"com.openai.chatgpt".contentEquals(s(r.getPackageName()))) return;
+        List<AccessibilityNodeInfo> l = new ArrayList<>(); g.all(r, l, 0);
+        for (AccessibilityNodeInfo n : l) { String d = s(n.getContentDescription()); if (d.length() < 40 && END.matcher(d).find() && g.click(n)) { Store.log(g, "音声会話を閉じました（" + d + "）"); return; } }
+    }
     static boolean arm() {
         if (me == null) return false;
         until = System.currentTimeMillis() + 90_000; step = 1; me.h.removeCallbacks(me.look); me.h.postDelayed(me.look, 1200); return true;
