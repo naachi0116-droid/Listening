@@ -46,7 +46,7 @@ function status_(src, histBook) {
   var nums = sheet_(src, '登録文').getDataRange().getValues().slice(1).map(function (r) { return int_(r[0]); }).filter(function (n) { return n !== null; });
   var rows = hist_(src, histBook).filter(function (r) { return r[0]; });
   var last = null, warn = '';
-  for (var i = rows.length - 1; i >= 0 && last === null; i--) last = int_(rows[i][6]);
+  for (var i = rows.length - 1; i >= 0; i--) last = Math.max(last || 0, int_(rows[i][6]) || 0) || null; // いちばん進んだ番号
   if (last === null) throw new Error('終了番号の記録がありません');
   if (rows.length && int_(rows[rows.length - 1][6]) === null) warn = '前回（' + rows[rows.length - 1][0] + ' ' + rows[rows.length - 1][2] + '）の終了番号が未記録です。開始番号を確認してください。';
   var rest = nums.filter(function (n) { return n > last; });
