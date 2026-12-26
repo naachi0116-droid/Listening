@@ -97,7 +97,7 @@ public class WatchService extends Service {
     }
     private Notification notif(String text) {
         return new Notification.Builder(this, "watch").setSmallIcon(android.R.drawable.ic_menu_recent_history)
-            .setContentTitle("英語学習").setContentText(text).setOngoing(true)
+            .setContentTitle("スピーキング練習").setContentText(text).setOngoing(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
             .addAction(new Notification.Action.Builder(null, "● スピーチ録音 開始／終了", svc(3, "speech", PendingIntent.FLAG_IMMUTABLE)).build())
             .addAction(new Notification.Action.Builder(null, "■ 学習終了", svc(1, "stop", PendingIntent.FLAG_IMMUTABLE)).build()).build();
@@ -160,7 +160,7 @@ public class WatchService extends Service {
         String v = b == null || b.getCharSequence("no") == null ? "" : b.getCharSequence("no").toString();
         String msg = setEndNo(this, v);
         getSystemService(NotificationManager.class).notify(2, new Notification.Builder(this, "done")
-            .setSmallIcon(android.R.drawable.ic_menu_edit).setContentTitle("英語学習").setContentText(msg).setTimeoutAfter(5000).build());
+            .setSmallIcon(android.R.drawable.ic_menu_edit).setContentTitle("スピーキング練習").setContentText(msg).setTimeoutAfter(5000).build());
         if (t == null) stopSelf();
     }
     static String setEndNo(Context c, String v) {

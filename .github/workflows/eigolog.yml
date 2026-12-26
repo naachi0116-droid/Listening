@@ -22,4 +22,4 @@ jobs:
         run: |
           cp eigolog/app/build/outputs/apk/release/app-release.apk eigo-log.apk
           gh release delete eigolog-latest --cleanup-tag -y || true
-          gh release create eigolog-latest eigo-log.apk --title "英語学習スターター（最新）" --notes "ビルド ${{ github.run_number }}" --latest=false
+          gh release create eigolog-latest eigo-log.apk --title "スピーキング練習（最新）" --notes "ビルド ${{ github.run_number }}" --latest=false
