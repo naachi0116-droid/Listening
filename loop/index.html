@@ -186,6 +186,11 @@ https://naachi0116-droid.github.io/Listening/loop/
     <input id="sKey" type="password" placeholder="sk-...">
     <button class="btn" id="sKeyCopy" type="button" style="width:100%;margin-top:6px">📋 このキーをコピー（ほかのアプリに貼るとき）</button>
     <p class="small">同じサイトの英作文アプリやながらリスニングに入れたキーがあれば自動で使います。費用はスクリプト作成が音声1分あたり約0.6セント（16分で約10セント）、和訳はほぼ無料です。</p>
+    <label>引っ越し（Chrome版 ⇄ アプリ版）</label>
+    <p class="small" style="margin:2px 0 6px">教材（音声・スクリプト・区切り・和訳）、勉強時間、単語・解説、設定（APIキーを含む）を1つのファイルにまとめて、もう一方に読み込めます。</p>
+    <button class="btn" id="bakOut" type="button" style="width:100%">📦 全部を1つのファイルに書き出す</button>
+    <label class="btn" style="display:block;width:100%;margin-top:6px;text-align:center">📥 書き出したファイルを読み込む<input id="bakIn" type="file" style="display:none"></label>
+    <div id="bakStat" class="small" style="margin-top:4px"></div>
     <label>勉強記録の送り先（GoogleシートのApps ScriptのURL）</label><input id="sSync" placeholder="https://script.google.com/macros/s/.../exec">
     <button class="btn" id="sSyncNow" type="button" style="width:100%;margin-top:6px">📤 勉強記録を今すぐ送る</button><div id="sSyncStat" class="small"></div>
     <label>ループのあいだの間（秒・0＝止めずにすぐくり返す）</label><input id="sGap" type="number" step="0.1" min="0">
@@ -640,6 +645,37 @@ setInterval(()=>{ stTick(); }, 1000);
 setInterval(()=>{ LS.set("ll_study", ST); }, 15000);
 au.addEventListener("pause", ()=>{ stTick(); LS.set("ll_study", ST); });
 addEventListener("pagehide", ()=>{ stTick(); LS.set("ll_study", ST); });
+/* 引っ越し：教材・記録・設定をまるごと1ファイルにする（LLBK1 + 見出しの長さ10桁 + 見出しJSON + 音声を順に） */
+$("#bakOut").onclick = async ()=>{
+  const st = $("#bakStat"), b = $("#bakOut"); if(b.disabled) return; b.disabled = true;
+  try{
+    st.textContent = "まとめています…";
+    const ms = (await DB.all("meta")) || [], parts = [], list = [];
+    for(const m of ms){ const bl = await DB.get("blobs", m.id); if(bl){ parts.push(bl); list.push({id: m.id, size: bl.size, type: bl.type || ""}); } }
+    const ls = {}; for(let i=0;i<localStorage.length;i++){ const k = localStorage.key(i); ls[k] = localStorage.getItem(k); }
+    const head = new TextEncoder().encode(JSON.stringify({v:1, at: new Date().toISOString(), metas: ms, blobs: list, ls}));
+    const blob = new Blob(["LLBK1", String(head.length).padStart(10, "0"), head, ...parts], {type: "application/octet-stream"});
+    const nm = "ループリスニング_引っ越し_" + dayKey() + ".llbak";
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nm; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 8000);
+    st.textContent = `書き出しました：${nm}（教材 ${ms.length}件・${(blob.size/1048576).toFixed(0)}MB）。「ダウンロード」に入ります。`;
+  }catch(e){ console.warn(e); st.textContent = "書き出せませんでした：" + (e.message||e); }
+  finally{ b.disabled = false; }
+};
+$("#bakIn").onchange = async e=>{
+  const f = e.target.files[0]; e.target.value = ""; if(!f) return;
+  const st = $("#bakStat");
+  try{
+    const top = await f.slice(0, 15).text(); if(!top.startsWith("LLBK1")) throw new Error("引っ越し用のファイルではありません");
+    const hl = parseInt(top.slice(5, 15), 10); const head = JSON.parse(await f.slice(15, 15 + hl).text());
+    if(!confirm(`教材 ${head.metas.length}件と記録・設定を読み込みます。同じ教材は上書きします。よろしいですか？`)) return;
+    let pos = 15 + hl; const byId = {}; for(const x of head.blobs){ byId[x.id] = {start: pos, x}; pos += x.size; }
+    let n = 0;
+    for(const m of head.metas){ const b = byId[m.id]; if(b){ await DB.put("blobs", new Blob([await f.slice(b.start, b.start + b.x.size).arrayBuffer()], {type: b.x.type}), m.id); }
+      await DB.put("meta", m); n++; st.textContent = `読み込んでいます… ${n}/${head.metas.length}`; }
+    for(const k in (head.ls || {})) try{ localStorage.setItem(k, head.ls[k]); }catch(_){}
+    st.textContent = "読み込みました。開き直します…"; setTimeout(()=>location.reload(), 1200);
+  }catch(err){ console.warn(err); st.textContent = "読み込めませんでした：" + (err.message||err); }
+};
 /* 勉強記録を Googleシートに送る（直近14日分を日ごとに上書き）。Claude がそれを読んで週の表を作る */
 let syncSig = "", syncT = 0;
 async function syncStudy(force){
