@@ -20,7 +20,7 @@ function doPost(e) {
     else if (q.action === 'problems') out = { items: problems_(src, Number(q.from), Math.min(50, Number(q.count) || 30)) };
     else if (q.action === 'save') {
       var lock = LockService.getScriptLock(); lock.waitLock(20000);
-      try { out = save_(live ? src : SpreadsheetApp.openById(p.getProperty('TEST_ID')), q.session); out.target = live ? '正本' : 'テスト用'; }
+      try { out = rec_(src, live ? src : SpreadsheetApp.openById(p.getProperty('TEST_ID')), q.session); out.target = live ? '正本' : 'テスト用'; }
       finally { lock.releaseLock(); }
     } else if (q.action === 'speech') out = speech_(q);
     else throw new Error('不明な操作です');
@@ -67,7 +67,7 @@ function save_(ss, s) {
   }
   if (!row) row = lastRow + 1;
   var endNo = int_(s.endNo);
-  var note = s.note + '。' + (endNo === null ? '終了番号は未確認。' : endNo + '番まで完了（本人入力）。') + tag;
+  var note = s.note + '。' + (endNo === null ? '終了番号は未確認。' : endNo + '番まで完了（' + (s.by || '本人入力') + '）。') + tag;
   sh.getRange(row, 1).setNumberFormat('@'); sh.getRange(row, 3, 1, 2).setNumberFormat('@');
   var line = [s.date, times + 1, s.start, s.end, s.minutes, s.startNo, endNo === null ? '' : endNo, note, day + s.minutes, total + s.minutes];
   sh.getRange(row, 1, 1, 10).setValues([line]);
@@ -99,4 +99,34 @@ function hist_(a, b) {
   var f = function (s) { return sheet_(s, '学習履歴').getDataRange().getDisplayValues().slice(1).filter(function (r) { return r[0]; }); };
   var x = f(a), k = function (r) { return r[0] + ' ' + r[2]; };
   return (a.getId() === b.getId() ? x : x.concat(f(b))).sort(function (p, q) { return k(p) < k(q) ? -1 : k(p) > k(q) ? 1 : 0; });
+}
+// ChatGPT が正本に書いた同じ回の記録（開始時刻が5分以内で、終了時刻あり）を探す
+function match_(src, s) {
+  var m = function (t) { return /^\d\d?:\d\d$/.test(t) ? Number(t.split(':')[0]) * 60 + Number(t.split(':')[1]) : NaN; }, best = null;
+  sheet_(src, '学習履歴').getDataRange().getDisplayValues().forEach(function (r, i) {
+    var d = Math.abs(m(r[2]) - m(s.start));
+    if (i && r[0] === s.date && r[7].indexOf('[ID:') < 0 && d <= 5 && m(r[3]) >= m(r[2]) && (!best || d < best.d)) best = { d: d, row: i + 1, start: r[2], end: r[3], minutes: m(r[3]) - m(r[2]), from: int_(r[5]), to: int_(r[6]) };
+  });
+  return best;
+}
+// 「終了」と言った時刻が正本にあれば、マイクの時刻よりそちらを優先する。正本が保存先なら、二重に書かない
+function rec_(src, book, s) {
+  var m = match_(src, s);
+  if (!m) return save_(book, s);
+  if (src.getId() === book.getId()) return { row: m.row, already: true };
+  if (s.end !== m.end) s.note += '。終了と時間はChatGPTの記録に合わせた（アプリの検知は' + (s.end || '不明') + '）';
+  s.start = m.start; s.end = m.end; s.minutes = m.minutes;
+  if (m.from !== null) s.startNo = m.from;
+  if (int_(s.endNo) === null && m.to !== null) s.endNo = m.to;
+  if (m.to !== null && int_(s.endNo) === m.to) s.by = 'ChatGPTの記録';
+  return save_(book, s);
+}
+// テスト用シートのアプリの記録を、上の決まりで付け直す
+function resync() {
+  var p = PropertiesService.getScriptProperties(), src = SpreadsheetApp.openById(p.getProperty('SOURCE_ID')), test = SpreadsheetApp.openById(p.getProperty('TEST_ID'));
+  sheet_(test, '学習履歴').getDataRange().getDisplayValues().slice(1).forEach(function (r) {
+    var id = /\[ID:(\d{14})\]/.exec(r[7]); if (!id) return;
+    rec_(src, test, { id: id[1], date: r[0], start: r[2], end: r[3], minutes: Number(r[4]), startNo: int_(r[5]), endNo: r[6], note: r[7].replace(/。(終了番号は未確認|\d+番まで完了（[^）]*）)。\[ID:.*$/, '') });
+  });
+  Logger.log(JSON.stringify(sheet_(test, '学習履歴').getDataRange().getDisplayValues().slice(-4)));
 }

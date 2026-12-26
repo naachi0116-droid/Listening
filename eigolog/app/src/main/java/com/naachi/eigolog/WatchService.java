@@ -29,6 +29,7 @@ public class WatchService extends Service {
     private final Handler h = new Handler(Looper.getMainLooper());
     private AudioManager am;
     private Tracker t;
+    private MicFilter mf;
     private PowerManager.WakeLock wake;
     private String lastSeen = "";
     private int from = 0;
@@ -59,7 +60,7 @@ public class WatchService extends Service {
         front("音声会話の開始を待っています");
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "eigolog:watch");
         wake.acquire(4 * 3600_000L);
-        t = new Tracker(System.currentTimeMillis(), GRACE, WAIT);
+        t = new Tracker(System.currentTimeMillis(), GRACE, WAIT); mf = new MicFilter();
         runningFrom = from; running = true; CarService.refresh();
         Store.log(this, "監視開始（" + from + "番から）");
         am.registerAudioRecordingCallback(cb, h);
@@ -111,7 +112,11 @@ public class WatchService extends Service {
         String seen = "マイク使用[" + sb.toString().trim() + "] 通話モード" + am.getMode();
         if (!seen.equals(lastSeen)) { Store.log(this, seen); lastSeen = seen; }
         // 普通の電話中は学習とみなさない
-        boolean mic = !l.isEmpty() && am.getMode() != AudioManager.MODE_IN_CALL;
+        java.util.Set<Integer> src = new java.util.HashSet<>();
+        if (am.getMode() != AudioManager.MODE_IN_CALL) for (AudioRecordingConfiguration c : l) src.add(c.getClientAudioSource());
+        boolean own = Speech.state == Speech.State.RECORDING || Speech.state == Speech.State.SAVING;
+        boolean mic = mf.inUse(src, own, now);
+        if (!mic && !src.isEmpty()) Store.log(this, "別のマイク使用なので数えない: " + src);
         Tracker.State before = t.state, s = t.update(mic, now);
         try {
             if (before == Tracker.State.WAITING && s == Tracker.State.TALKING) {
