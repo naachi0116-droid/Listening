@@ -247,6 +247,13 @@ if(window.LoopNative){ (function(){
       logEv("車の画面：" + ({ai:"AIに質問", slow:"遅く", fast:"速く", normal:"標準の速さ"}[c] || c));
       if(c === "ai") talkAI(); else if(c === "slow") setRate(S.rate - 0.1); else if(c === "fast") setRate(S.rate + 0.1); else if(c === "normal") setRate(1);
       if(c !== "ai") toast("速さ " + S.rate.toFixed(2) + "x"); }catch(e){ console.warn(e); } return; }
+    // まだ何も開いていないとき（アプリを開き直した直後など）は、前回の続きの教材を開いて再生する
+    if(!cur && (a === "play" || a === "nexttrack" || a === "previoustrack")){
+      (async ()=>{ try{ if(!metas.length) await loadLib();
+        const m = metas.filter(x=>x.openedAt).sort((x,y)=>y.openedAt-x.openedAt)[0] || metas[0];
+        if(!m){ logEv("車のボタン：教材がありません"); return; }
+        logEv("車のボタン：前回の続き「" + m.title + "」を開いて再生"); await openItem(m.id); setTimeout(()=>au.play().catch(()=>{}), 500); }catch(e){ console.warn(e); } })();
+      return; }
     try{ logEv("車のボタン：" + a + (H[a] ? "" : "（受け付けられません）")); }catch(e){}
     const f = H[a]; if(f) try{ f({action: a}); }catch(e){ console.warn(e); } };
 })(); }
