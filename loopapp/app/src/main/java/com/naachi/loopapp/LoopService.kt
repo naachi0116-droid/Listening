@@ -38,6 +38,7 @@ class LoopService : MediaBrowserService() {
             @android.webkit.JavascriptInterface fun setMeta(t: String, a: String, al: String, art: String) { ui.post { instance?.setMeta(t, a, al, art) } }
             @android.webkit.JavascriptInterface fun setState(playing: Boolean) { ui.post { instance?.setPlaying(playing) } }
             @android.webkit.JavascriptInterface fun setLibrary(json: String) { ui.post { instance?.setLibrary(json) } }
+            @android.webkit.JavascriptInterface fun setPos(pos: Double, dur: Double, rate: Double, playing: Boolean) { ui.post { instance?.setPos(pos, dur, rate, playing) } }
             @android.webkit.JavascriptInterface fun version(): String = "3"
         }
 
@@ -62,6 +63,8 @@ class LoopService : MediaBrowserService() {
 
     lateinit var session: MediaSession
     private var playing = false
+    private var posMs = 0L; private var durMs = 0L; private var rate = 1f
+    private var lastMeta: MediaMetadata.Builder? = null
     private var title = "ループリスニング"; private var artist = ""; private var album = ""
     private var art: android.graphics.Bitmap? = null
     private var wake: PowerManager.WakeLock? = null
@@ -106,6 +109,7 @@ class LoopService : MediaBrowserService() {
                 override fun onPlayFromMediaId(id: String?, extras: android.os.Bundle?) {
                     if (id != null && id.startsWith("item:")) send("open:" + id.removePrefix("item:")) else send("play") }
                 override fun onCustomAction(action: String, extras: android.os.Bundle?) { send("custom:$action") }
+                override fun onSeekTo(ms: Long) { send("seekto:" + (ms / 1000.0)); posMs = ms; pushState() }
             })
             isActive = true
         }
@@ -159,8 +163,18 @@ class LoopService : MediaBrowserService() {
             .putString(MediaMetadata.METADATA_KEY_ARTIST, a)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, al)
         art?.let { m.putBitmap(MediaMetadata.METADATA_KEY_ART, it); m.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) }
+        if (durMs > 0) m.putLong(MediaMetadata.METADATA_KEY_DURATION, durMs)
+        lastMeta = m
         session.setMetadata(m.build())
         refresh()
+    }
+
+    /** 再生バー：全体の長さと今の場所 */
+    fun setPos(pos: Double, dur: Double, r: Double, p: Boolean) {
+        posMs = (pos * 1000).toLong(); rate = r.toFloat()
+        val d = (dur * 1000).toLong()
+        if (d > 0 && Math.abs(d - durMs) > 1500) { durMs = d; lastMeta?.let { it.putLong(MediaMetadata.METADATA_KEY_DURATION, durMs); session.setMetadata(it.build()) } }
+        if (p != playing) setPlaying(p) else pushState()
     }
 
     fun setPlaying(p: Boolean) {
@@ -173,7 +187,7 @@ class LoopService : MediaBrowserService() {
     private fun pushState() {
         val acts = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
             PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_STOP or
-            PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND
+            PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND or PlaybackState.ACTION_SEEK_TO
         // 車の画面（Android Auto）に出す自分のボタン：AIに質問・遅く・標準・速く
         val b = PlaybackState.Builder().setActions(acts)
             .addCustomAction(PlaybackState.CustomAction.Builder("ai", "AIに質問", R.drawable.ic_ai).build())
@@ -181,7 +195,8 @@ class LoopService : MediaBrowserService() {
             .addCustomAction(PlaybackState.CustomAction.Builder("normal", "標準の速さ", R.drawable.ic_normal).build())
             .addCustomAction(PlaybackState.CustomAction.Builder("fast", "速く", R.drawable.ic_fast).build())
         session.setPlaybackState(b
-            .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f).build())
+            .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, if (durMs > 0) posMs else PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+                if (playing) rate else 0f, android.os.SystemClock.elapsedRealtime()).build())
     }
 
     private fun refresh() { try { getSystemService(NotificationManager::class.java).notify(1, note()) } catch (e: Exception) { } }
