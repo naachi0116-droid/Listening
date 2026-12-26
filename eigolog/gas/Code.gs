@@ -44,7 +44,7 @@ function problems_(ss, from, count) {
 }
 function status_(src, histBook) {
   var nums = sheet_(src, '登録文').getDataRange().getValues().slice(1).map(function (r) { return int_(r[0]); }).filter(function (n) { return n !== null; });
-  var rows = sheet_(histBook, '学習履歴').getDataRange().getDisplayValues().slice(1).filter(function (r) { return r[0]; });
+  var rows = hist_(src, histBook).filter(function (r) { return r[0]; });
   var last = null, warn = '';
   for (var i = rows.length - 1; i >= 0 && last === null; i--) last = int_(rows[i][6]);
   if (last === null) throw new Error('終了番号の記録がありません');
@@ -93,4 +93,10 @@ function speech_(q) {
     if (Number(f.size) !== bytes.length) throw new Error('ドライブに保存した大きさが合いません');
     return { id: f.id, again: false };
   } finally { lock.releaseLock(); }
+}
+// テスト中も正本の最新の記録を見て「次の番号」を決める（日付と開始時刻の順に並べる）
+function hist_(a, b) {
+  var f = function (s) { return sheet_(s, '学習履歴').getDataRange().getDisplayValues().slice(1).filter(function (r) { return r[0]; }); };
+  var x = f(a), k = function (r) { return r[0] + ' ' + r[2]; };
+  return (a.getId() === b.getId() ? x : x.concat(f(b))).sort(function (p, q) { return k(p) < k(q) ? -1 : k(p) > k(q) ? 1 : 0; });
 }
