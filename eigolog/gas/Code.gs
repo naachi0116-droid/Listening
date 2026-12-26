@@ -1,7 +1,7 @@
 /**
  * 英語学習スターター：シート連携（AI 不使用）
  * スクリプト プロパティ：
- *   TOKEN     アプリと同じ合言葉（必須。20文字以上）
+ *   TOKEN     アプリと同じ合言葉（最初の接続で自動登録。やり直すときは消す）
  *   SOURCE_ID 登録文の正本シートの ID（読み取りだけ）
  *   TEST_ID   テスト用コピーの ID（履歴の書き込み先）
  *   LIVE      "1" にしたときだけ、正本の学習履歴に書き込む
@@ -11,6 +11,8 @@ function doPost(e) {
   try {
     var q = JSON.parse(e.postData.contents), p = PropertiesService.getScriptProperties();
     var token = p.getProperty('TOKEN') || '';
+    // 最初につながったアプリの合言葉を登録し、以後はその合言葉だけを受け付ける
+    if (!token && String(q.token || '').length >= 20 && p.getProperty('SOURCE_ID')) { token = String(q.token); p.setProperty('TOKEN', token); }
     if (token.length < 20 || q.token !== token) throw new Error('合言葉が違います');
     var live = p.getProperty('LIVE') === '1';
     var src = SpreadsheetApp.openById(p.getProperty('SOURCE_ID'));
