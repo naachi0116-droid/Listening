@@ -69,6 +69,7 @@ public class CarService extends MediaBrowserService {
     }
     private void start() {
         if (WatchService.running) return;
+        noteUntil = 0;
         try { WatchService.start(this, Store.next(this)); }
         catch (Exception e) { Store.log(this, "車からの開始に失敗: " + e); }
         draw();
