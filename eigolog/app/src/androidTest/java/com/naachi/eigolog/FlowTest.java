@@ -111,6 +111,7 @@ public class FlowTest {
         assertEquals(9, Store.last(c).getInt("startNo")); assertEquals(10, Store.last(c).getInt("endNo"));
         until("途中で30番を頼まれたら切り替える", 90000, () -> Store.active(c) != null && Store.active(c).getInt("from") == 30);
         assertEquals(11, Store.last(c).getInt("startNo")); assertEquals("", Store.last(c).getString("endNo")); assertEquals(11, Store.next(c)); assertTrue(WatchService.running);
+        until("終了と言わなくても最後の問題まで記録", 40000, () -> Store.active(c).optInt("done") == 31);
         System.out.println(Store.p(c).getString("log", ""));
     }
 }

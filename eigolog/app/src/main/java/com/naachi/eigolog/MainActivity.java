@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
         button(v, "設定と検証", () -> set.setVisibility(set.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
         set = new LinearLayout(this); set.setOrientation(LinearLayout.VERTICAL); set.setVisibility(View.GONE); v.addView(set);
         button(set, "登録文データを読み込み直す", this::pick);
-        button(set, "計測だけ始める（問題は送らない）", () -> { Store.p(this).edit().remove("to").commit(); watch(num(start, 0)); });
+        button(set, "計測だけ始める（問題は送らない）", () -> { Store.p(this).edit().remove("to").remove("handed").commit(); watch(num(start, 0)); });
         CheckBox auto = new CheckBox(this); auto.setText("アプリを開いたら声で操作を始める"); auto.setChecked(Store.p(this).getBoolean("voice", true));
         auto.setOnCheckedChangeListener((x, on) -> Store.p(this).edit().putBoolean("voice", on).commit()); set.addView(auto);
         CheckBox fix = new CheckBox(this); fix.setText("スピーチを録音したら、そのままChatGPTで添削"); fix.setChecked(Correct.auto(this));
@@ -211,7 +211,7 @@ public class MainActivity extends Activity {
                 List<Problems.Item> l = Store.items(this, from, n);
                 List<String> bad = Problems.errors(l, from);
                 if (!bad.isEmpty()) throw new Exception(String.join("\n", bad));
-                String text = Problems.prompt(l, false); Store.p(this).edit().putInt("to", l.get(l.size() - 1).no).commit();
+                String text = Problems.prompt(l, false); Store.handed(this, l);
                 ui(() -> { go.setEnabled(true); Store.log(this, l.get(0).no + "〜" + l.get(l.size() - 1).no + "番を取得（" + l.size() + "問）"); watch(l.get(0).no); share(text); });
             } catch (Exception e) { ui(() -> { go.setEnabled(true); info.setText("開始できません：" + e.getMessage()); }); }
         }).start();

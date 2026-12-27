@@ -172,6 +172,17 @@ final class Store {
         }
     }
     private static final Object UP = new Object();
+    /** ChatGPT に渡した範囲と登録英文を控える。完了した番号を見分けるのに使う */
+    static void handed(Context c, java.util.List<Problems.Item> l) {
+        JSONObject o = new JSONObject();
+        try { for (Problems.Item i : l) o.put("" + i.no, i.en); } catch (Exception e) { }
+        p(c).edit().putInt("to", l.get(l.size() - 1).no).putString("handed", o.toString()).commit();
+    }
+    static Done done(Context c, int from) {
+        int to = p(c).getInt("to", 0); Done d = new Done(from, to >= from ? to : from + 60);
+        try { JSONObject o = new JSONObject(p(c).getString("handed", "{}")); for (java.util.Iterator<String> k = o.keys(); k.hasNext();) { String n = k.next(); d.answer(Integer.parseInt(n), o.getString(n)); } } catch (Exception e) { }
+        return d;
+    }
     static JSONObject active(Context c) {
         try { String s = p(c).getString("active", ""); return s.isEmpty() ? null : new JSONObject(s); } catch (Exception e) { return null; }
     }

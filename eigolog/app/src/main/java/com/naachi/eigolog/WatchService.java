@@ -91,8 +91,8 @@ public class WatchService extends Service {
         }
         try {
             record(t.stopAt, "番号の切り替えで区切り");
-            from = l.get(0).no; int to = l.get(l.size() - 1).no; Store.p(this).edit().putInt("to", to).commit();
-            t = new Tracker(System.currentTimeMillis(), GRACE, WAIT); mf = new MicFilter(); dn = new Done(from, to); looks = 0; runningFrom = from;
+            from = l.get(0).no; Store.handed(this, l);
+            t = new Tracker(System.currentTimeMillis(), GRACE, WAIT); mf = new MicFilter(); dn = Store.done(this, from); looks = 0; runningFrom = from;
             show(from + "番から始め直しています"); CarStart.open(this, from, Problems.prompt(l, false)); CarService.refresh();
         } catch (Exception e) { Store.log(this, "切り替えエラー: " + e); }
         moving = false;
@@ -113,7 +113,7 @@ public class WatchService extends Service {
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "eigolog:watch");
         wake.acquire(4 * 3600_000L);
         t = new Tracker(System.currentTimeMillis(), GRACE, WAIT); mf = new MicFilter();
-        int to = Store.p(this).getInt("to", 0); dn = new Done(from, to >= from ? to : from + 60); looks = 0;
+        dn = Store.done(this, from); looks = 0;
         runningFrom = from; running = true; CarService.refresh();
         Store.log(this, "監視開始（" + from + "番から）");
         am.registerAudioRecordingCallback(cb, h);

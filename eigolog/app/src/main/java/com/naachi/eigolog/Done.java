@@ -14,9 +14,14 @@ final class Done {
     private static final Pattern MANY = Pattern.compile("第\\s*\\d{1,4}\\s*問");
     private static final Pattern MOVE = Pattern.compile("(\\d{1,4})\\s*番に切り替えます");
     private final int from, to; private final Set<String> old = new HashSet<>();
-    private int asked = 0, said = 0, saidAt = 0, last = 0;
+    private final java.util.Map<Integer, String> en = new java.util.HashMap<>();
+    private int answered = 0, asked = 0, said = 0, saidAt = 0, last = 0;
     /** @param to 渡した最後の番号 */
     Done(int from, int to) { this.from = from; this.to = to; }
+
+    /** 登録英文。採点のあとに読まれるので、画面に出たら、その問題は終わったと分かる */
+    void answer(int no, String s) { String k = key(s); if (k.length() >= 8) en.put(no, k); }
+    private static String key(String s) { return Normalizer.normalize(s, Normalizer.Form.NFKC).toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", ""); }
 
     /** 会話が始まる前から画面にあった文字は、前の回のものかもしれないので使わない */
     void before(Collection<String> texts) { old.addAll(texts); }
@@ -48,10 +53,14 @@ final class Done {
             while (m.find()) { int n = Integer.parseInt(m.group(1)); if (n >= from && n <= to) end = Math.max(end, n); }
             if (s.contains("用意した問題は終わりです")) all = true;
         }
+        String k = en.get(asked);
+        if (k != null && answered < asked) for (String raw : texts) if (!old.contains(raw) && !raw.contains("【") && key(raw).contains(k)) { answered = asked; break; }
         if (all && asked == to) return last = to;
         if (end > said || end > 0 && saidAt == 0) { said = end; saidAt = asked; }
-        // ChatGPT が言った番号を優先。その後さらに問題が進んでいたら、出題された番号の1つ前まで
-        int n = said > 0 && saidAt == asked ? said : Math.max(said, asked - 1);
+        // ChatGPT が言った番号を優先。ただし、まだ出題されていない番号は言い間違いなので使わない
+        int say = asked > 0 ? Math.min(said, asked) : said;
+        // 「終了」なしで閉じたとき：最後の問題の英文まで出ていればその番号、出ていなければ1つ前まで
+        int n = say > 0 && saidAt == asked ? say : Math.max(say, answered == asked ? asked : asked - 1);
         return last = n >= from ? n : 0;
     }
     private static int count(String s) { Matcher m = MANY.matcher(s); int n = 0; while (m.find()) n++; return n; }
