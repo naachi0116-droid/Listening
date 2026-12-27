@@ -194,6 +194,7 @@ https://naachi0116-droid.github.io/Listening/loop/
     <div id="bakStat" class="small" style="margin-top:4px"></div>
     <label>勉強記録の送り先（GoogleシートのApps ScriptのURL）</label><input id="sSync" placeholder="https://script.google.com/macros/s/.../exec">
     <button class="btn" id="sSyncNow" type="button" style="width:100%;margin-top:6px">📤 勉強記録を今すぐ送る</button><div id="sSyncStat" class="small"></div>
+    <label>1つの区切りの長さの上限（秒）：スクリプトを作るとき、これより長い文は途中の息つぎで分けます</label><input id="sMaxSeg" type="number" min="3" max="30" step="1" inputmode="numeric" placeholder="6">
     <label>ループのあいだの間（秒・0＝止めずにすぐくり返す）</label><input id="sGap" type="number" step="0.1" min="0">
     <label>ループの回数（0＝止めるまで）</label><input id="sReps" type="number" step="1" min="0">
     <label>車の画面に今の文を出す</label>
@@ -350,12 +351,8 @@ function renderLib(){
 }
 // 並び順：分けたファイル（1/12〜12/12）と元のファイルは必ずひとまとまりで番号順。まとまり同士は最後に聞いた順
 function libOrder(a,b){
-  const pn = t=>{ const x = numFirst(t).match(/^【(\d+)\//); return x ? +x[1] : 0; };
-  const gk = m=>m.partOf || m.id, rec = {};
-  for(const m of metas){ const k = gk(m), t = m.openedAt || m.addedAt || 0; if(!(rec[k] >= t)) rec[k] = t; }
-  const ga = gk(a), gb = gk(b);
-  if(ga !== gb) return ((rec[gb]||0) - (rec[ga]||0)) || (ga < gb ? -1 : 1);
-  return (pn(a.title) - pn(b.title)) || ((a.addedAt||0) - (b.addedAt||0));
+  // 完全に「最後に聞いた（開いた）順」。まだ一度も開いていないものは、追加した順で後ろに
+  return ((b.openedAt||0) - (a.openedAt||0)) || ((b.addedAt||0) - (a.addedAt||0));
 }
 function libRow(m){
     const pct = m.duration ? Math.round((m.lastPos||0)/m.duration*100) : 0;
@@ -1289,6 +1286,42 @@ function splitByPunct(text, ws, s0, e0){
   if(out.length){ out[0].start = s0; out[out.length-1].end = e0; }
   return out;
 }
+/* 長い文（最長の秒数より長いもの）を、文の途中の「息つぎ（単語と単語のすき間が大きいところ）」で分ける。
+   コンマの後ろ、and / but / because などの前も切りやすいところとして少し優先する。短すぎるかけら（1.5秒未満）は作らない */
+function splitLong(sc, words, max){
+  const nw = w=>(w||"").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const CONJ = /^(and|but|so|because|which|that|who|when|where|if|or|while|although|though|then|after|before|since|until|as)$/;
+  const out = [];
+  for(const x of sc){
+    if(x.e - x.s <= max + 0.5){ out.push(x); continue; }
+    const ws = words.filter(w=>w.start >= x.s - 0.3 && w.end <= x.e + 0.3);
+    const toks = x.en.split(/\s+/).filter(Boolean);
+    if(ws.length < 4 || toks.length < 4){ out.push(x); continue; }
+    // 文の単語を、単語ごとの時刻と順番に突き合わせる
+    const idx = []; let p = 0;
+    for(const t of toks){ const n = nw(t); let hit = -1;
+      for(let q=p; q<Math.min(ws.length, p+4); q++) if(nw(ws[q].word) === n){ hit = q; break; }
+      const at = Math.min(ws.length-1, hit >= 0 ? hit : p); idx.push(at); p = Math.min(ws.length-1, at + 1); }
+    const tS = i=>i === 0 ? x.s : ws[idx[i]].start, tE = i=>i === toks.length-1 ? x.e : ws[idx[i]].end;
+    const cut = (i0, i1)=>{
+      const st = tS(i0), en = tE(i1);
+      if(en - st <= max + 0.3 || i1 - i0 < 2){ out.push({s: Math.round(st*100)/100, e: Math.round(en*100)/100, en: toks.slice(i0, i1+1).join(" ")}); return; }
+      let best = -1e9, bk = -1;
+      for(let k=i0+1; k<=i1; k++){
+        const a = tE(k-1), b = tS(k); if(a - st < 1.5 || en - b < 1.5) continue;
+        let sc2 = Math.max(0, b - a) * 4;                       // 息つぎ（すき間）が大きいほど良い
+        if(/[,;:]$/.test(toks[k-1])) sc2 += 0.6;                  // コンマの後ろ
+        if(CONJ.test(nw(toks[k]))) sc2 += 0.3;                    // and / but などの前
+        sc2 -= Math.abs((a + b)/2 - (st + en)/2) / (en - st) * 0.4; // できれば真ん中あたり
+        if(sc2 > best){ best = sc2; bk = k; }
+      }
+      if(bk < 0){ out.push({s: Math.round(st*100)/100, e: Math.round(en*100)/100, en: toks.slice(i0, i1+1).join(" ")}); return; }
+      cut(i0, bk-1); cut(bk, i1);
+    };
+    cut(0, toks.length-1);
+  }
+  return out;
+}
 // 区切りを、文と文のあいだの「いちばん音が小さいところ」に合わせる（変なところで切れないように）
 function snapMarks(sc){
   const marks = [];
@@ -1388,9 +1421,10 @@ async function makeScript(){
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
-    const all = [];
+    const all = [], allW = [];
     for(const {off, r} of results){
       const words = r.words || [];
+      for(const w of words) allW.push({word: w.word, start: w.start + off, end: w.end + off});
       for(const s of r.segments){
         if((s.no_speech_prob||0) > 0.7 && (s.avg_logprob||0) < -0.8) continue;   // 音楽などを文字にした誤り
         const ws = words.filter(w=>w.start >= s.start - 0.3 && w.end <= s.end + 0.3);
@@ -1399,7 +1433,8 @@ async function makeScript(){
       }
     }
     all.sort((a,b)=>a.start-b.start);
-    const sc = splitSentences(all);
+    allW.sort((a,b)=>a.start-b.start);
+    const sc = splitLong(splitSentences(all), allW, S.maxSeg || 6);
     await translate(sc);
     me.jaVer = 2;
     me.script = sc; me.scrVer = 3;
@@ -1938,7 +1973,8 @@ function carText(k){
 }
 
 /* ---------- 設定 ---------- */
-function loadSetUI(){ $("#sCar").value = S.carText === false ? "0" : "1"; $("#sVmode").value = S.vmode || "push"; $("#sWakeOn").value = S.wakeOn ? "1" : "0"; $("#sWake").value = S.wake || "アプリ"; $("#sKey").value = S.key; $("#sSync").value = S.syncUrl || ""; $("#sGap").value = S.gap; $("#sReps").value = S.reps; $("#bRate").textContent = S.rate.toFixed(2)+"x"; $("#bJa").textContent = S.jaAll ? "全文和訳 表示" : "全文和訳 非表示"; }
+function loadSetUI(){ $("#sCar").value = S.carText === false ? "0" : "1"; $("#sVmode").value = S.vmode || "push"; $("#sWakeOn").value = S.wakeOn ? "1" : "0"; $("#sWake").value = S.wake || "アプリ"; $("#sKey").value = S.key; $("#sMaxSeg").value = S.maxSeg || 6; $("#sSync").value = S.syncUrl || ""; $("#sGap").value = S.gap; $("#sReps").value = S.reps; $("#bRate").textContent = S.rate.toFixed(2)+"x"; $("#bJa").textContent = S.jaAll ? "全文和訳 表示" : "全文和訳 非表示"; }
+$("#sMaxSeg").onchange = ()=>{ const v = parseInt($("#sMaxSeg").value, 10); S.maxSeg = (v >= 3 && v <= 30) ? v : 6; $("#sMaxSeg").value = S.maxSeg; saveS(); toast("次にスクリプトを作るときから、" + S.maxSeg + "秒までで区切ります"); };
 $("#sSync").onchange = ()=>{ S.syncUrl = $("#sSync").value.trim(); saveS(); toast("保存しました"); syncStudy(true); };
 $("#sSyncNow").onclick = async ()=>{ if(!S.syncUrl){ toast("先に送り先のURLを入れてください"); return; } stTick(); await syncStudy(true); };
 $("#sKeyCopy").onclick = async ()=>{ const k = S.key || $("#sKey").value.trim(); if(!k){ toast("キーが入っていません"); return; }
