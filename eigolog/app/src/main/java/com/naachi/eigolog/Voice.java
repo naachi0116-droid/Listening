@@ -8,42 +8,16 @@ import android.os.Looper;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
 import java.util.ArrayList;
 import java.util.Locale;
 
-/** 端末の読み上げと音声認識で一往復する。課金のある AI は使わない */
+/** 端末の音声認識で一度だけ聞く。読み上げはしない。課金のある AI は使わない */
 final class Voice {
     interface Answer { void got(String text); } // 聞き取れなければ null
     private final Activity a; private final Handler h = new Handler(Looper.getMainLooper());
-    private TextToSpeech tts; private SpeechRecognizer sr; private boolean ready, closed; private Runnable later, after;
-
-    Voice(Activity a) {
-        this.a = a;
-        tts = new TextToSpeech(a, st -> h.post(() -> {
-            if (closed) return;
-            ready = st == TextToSpeech.SUCCESS && tts.setLanguage(Locale.JAPAN) >= 0;
-            if (ready) tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                @Override public void onStart(String id) { }
-                @Override public void onDone(String id) { next(); }
-                @Override public void onError(String id) { next(); }
-            });
-            if (later != null) { Runnable r = later; later = null; r.run(); }
-        }));
-    }
-    private void next() { h.post(() -> { Runnable r = after; after = null; if (r != null && !closed) r.run(); }); }
-    void say(String s, Runnable then) {
-        if (closed) return;
-        if (!ready && later == null) { later = () -> speak(s, then); h.postDelayed(() -> { if (later != null) { Runnable r = later; later = null; r.run(); } }, 4000); return; }
-        speak(s, then);
-    }
-    private void speak(String s, Runnable then) {
-        after = then;
-        if (!ready || tts.speak(s, TextToSpeech.QUEUE_FLUSH, null, "q") != TextToSpeech.SUCCESS) next();
-    }
-    void ask(String q, Answer ans) { say(q, () -> listen(ans)); }
-    private void listen(Answer ans) {
+    private SpeechRecognizer sr; private boolean closed;
+    Voice(Activity a) { this.a = a; }
+    void listen(Answer ans) {
         if (!SpeechRecognizer.isRecognitionAvailable(a)) { ans.got(null); return; }
         if (sr != null) sr.destroy();
         sr = SpeechRecognizer.createSpeechRecognizer(a);
@@ -59,5 +33,5 @@ final class Voice {
         sr.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP"));
     }
-    void close() { closed = true; h.removeCallbacksAndMessages(null); if (sr != null) sr.destroy(); if (tts != null) tts.shutdown(); }
+    void close() { closed = true; h.removeCallbacksAndMessages(null); if (sr != null) sr.destroy(); }
 }

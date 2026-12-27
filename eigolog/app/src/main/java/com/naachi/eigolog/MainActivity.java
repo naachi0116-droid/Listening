@@ -66,7 +66,7 @@ public class MainActivity extends Activity {
         end = button(v, "■ 学習を終了する", () -> { startService(new Intent(this, WatchService.class).setAction("stop")); ui.postDelayed(watchUi, 700); });
         end.setTextSize(22); end.setMinHeight(180); end.setVisibility(View.GONE);
         go = button(v, "▶ ChatGPTで学習開始", this::begin); go.setTextSize(22); go.setMinHeight(220);
-        button(v, "🎤 声で操作", () -> { talk = true; talkNow(); });
+        button(v, "🎤 番号を声で言って始める", () -> { talk = true; talkNow(); });
         rec = button(v, "● 1分間スピーチを録音", () -> {
             Intent i = new Intent(this, WatchService.class).setAction("speech");
             if (checkSelfPermission("android.permission.RECORD_AUDIO") != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{"android.permission.RECORD_AUDIO"}, 1); return; }
@@ -83,8 +83,6 @@ public class MainActivity extends Activity {
         set = new LinearLayout(this); set.setOrientation(LinearLayout.VERTICAL); set.setVisibility(View.GONE); v.addView(set);
         button(set, "登録文データを読み込み直す", this::pick);
         button(set, "計測だけ始める（問題は送らない）", () -> { Store.p(this).edit().remove("to").remove("handed").commit(); watch(num(start, 0)); });
-        CheckBox auto = new CheckBox(this); auto.setText("アプリを開いたら声で操作を始める"); auto.setChecked(Store.p(this).getBoolean("voice", true));
-        auto.setOnCheckedChangeListener((x, on) -> Store.p(this).edit().putBoolean("voice", on).commit()); set.addView(auto);
         CheckBox fix = new CheckBox(this); fix.setText("スピーチを録音したら、そのままChatGPTで添削"); fix.setChecked(Correct.auto(this));
         fix.setOnCheckedChangeListener((x, on) -> Store.p(this).edit().putBoolean("autofix", on).commit()); set.addView(fix);
         button(set, "ChatGPTの自動送信を許可する（設定を開く）", () -> startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
@@ -109,7 +107,6 @@ public class MainActivity extends Activity {
         Uri u = Intent.ACTION_VIEW.equals(i.getAction()) ? i.getData() : Intent.ACTION_SEND.equals(i.getAction()) ? (Uri) i.getParcelableExtra(Intent.EXTRA_STREAM) : null;
         if (u != null) { read(u); return; }
         if ("fix".equals(i.getAction())) { setIntent(new Intent(this, MainActivity.class)); recInfo.setText(Correct.send(this)); return; }
-        talk = Intent.ACTION_MAIN.equals(i.getAction()) && Store.p(this).getBoolean("voice", true);
     }
     /** 計測中かどうかで、画面の案内とボタンを切り替える。画面を開いている間は2秒ごとに更新する */
     private void showState() {
@@ -133,22 +130,22 @@ public class MainActivity extends Activity {
         if (!Store.p(this).contains("items") && !Store.online(this)) return;
         if (checkSelfPermission("android.permission.RECORD_AUDIO") != PackageManager.PERMISSION_GRANTED) return;
         talk = false; hush(); voice = new Voice(this);
-        askStart(0, "");
+        askStart();
     }
-    private void askStart(int tries, String before) {
-        voice.ask(before + num(start, 1) + "番から始めますか？", a -> {
-            Talk t = a == null ? new Talk() : Talk.parse(a);
+    /** ボタンを押したときだけ、しゃべらずにすぐ聞く。「320番」「320番から」「続きから」で、そのまま始める */
+    private void askStart() {
+        info.setText("聞いています。「320番から」か「続きから」と言ってください");
+        voice.listen(a -> {
+            Talk t = a == null ? new Talk() : Talk.parse(a); int no = t.from > 0 ? t.from : a == null ? -1 : Talk.bare(a);
             if (a != null) Store.log(this, "声の指示: " + a);
-            if (t.stop) { bye(); return; }
-            if (t.from > 0) start.setText("" + t.from);
+            hush();
+            if (t.stop) { info.setText("やめました"); return; }
             if (t.count > 0) { count.setText("" + Math.min(50, t.count)); save(); }
-            if (t.start) { hush(); begin(); return; }
-            if (t.from > 0 || t.count > 0) { askStart(0, t.count > 0 ? num(count, 30) + "問、" : ""); return; }
-            if (tries < 2) askStart(tries + 1, "聞き取れませんでした。「始めて」か「330番から」のように言ってください。");
-            else voice.say("画面のボタンからも始められます。", this::hush);
+            if (no > 0) start.setText("" + no);
+            if (no > 0 || t.start) { begin(); return; }
+            info.setText(a == null ? "聞き取れませんでした。もう一度ボタンを押してください" : "「" + a + "」と聞こえました。番号が分からないので始めていません");
         });
     }
-    private void bye() { voice.say("わかりました。", this::hush); }
     @Override protected void onActivityResult(int q, int r, Intent d) {
         super.onActivityResult(q, r, d);
         if (q != 7 || r != RESULT_OK || d == null || d.getData() == null) return;

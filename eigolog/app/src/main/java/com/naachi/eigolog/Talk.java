@@ -17,7 +17,7 @@ public final class Talk {
         return t;
     }
     /** 番号だけを答えたとき（「322」「322番」「322番です」） */
-    public static int bare(String raw) { return num(digits(raw), "^\\D{0,4}(\\d+)(?:番|番目)?(?:です|まで|まで終わ.*|まで完了.*|だよ|。)*$"); }
+    public static int bare(String raw) { return num(digits(raw), "^\\D{0,4}(\\d+)(?:番|番目)?(?:です|まで|まで終わ.*|まで完了.*|(?:を|に|が).*|だよ|。)*$"); }
     private static int num(String s, String re) {
         java.util.regex.Matcher m = java.util.regex.Pattern.compile(re).matcher(s);
         if (!m.find() || m.group(1).length() > 5) return -1;
