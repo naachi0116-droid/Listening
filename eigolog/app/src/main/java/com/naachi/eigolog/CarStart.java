@@ -26,7 +26,7 @@ final class CarStart {
                 List<Problems.Item> l = Store.items(c, from, Store.p(c).getInt("count", 30));
                 List<String> bad = Problems.errors(l, from);
                 if (!bad.isEmpty()) throw new Exception(bad.get(0));
-                String text = Problems.prompt(l, false); int no = l.get(0).no;
+                String text = Problems.prompt(l, false); int no = l.get(0).no; Store.p(c).edit().putInt("to", l.get(l.size() - 1).no).commit();
                 new Handler(Looper.getMainLooper()).post(() -> open(c, no, text));
             } catch (Exception e) { busy = false; Store.log(c, "車から開始できません: " + e.getMessage()); CarService.say("開始できません：" + e.getMessage()); }
         }).start();

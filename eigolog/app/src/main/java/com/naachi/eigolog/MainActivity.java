@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
         button(v, "設定と検証", () -> set.setVisibility(set.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
         set = new LinearLayout(this); set.setOrientation(LinearLayout.VERTICAL); set.setVisibility(View.GONE); v.addView(set);
         button(set, "登録文データを読み込み直す", this::pick);
-        button(set, "計測だけ始める（問題は送らない）", () -> watch(num(start, 0)));
+        button(set, "計測だけ始める（問題は送らない）", () -> { Store.p(this).edit().remove("to").commit(); watch(num(start, 0)); });
         CheckBox auto = new CheckBox(this); auto.setText("アプリを開いたら声で操作を始める"); auto.setChecked(Store.p(this).getBoolean("voice", true));
         auto.setOnCheckedChangeListener((x, on) -> Store.p(this).edit().putBoolean("voice", on).commit()); set.addView(auto);
         CheckBox fix = new CheckBox(this); fix.setText("スピーチを録音したら、そのままChatGPTで添削"); fix.setChecked(Correct.auto(this));
@@ -133,23 +133,7 @@ public class MainActivity extends Activity {
         if (!Store.p(this).contains("items") && !Store.online(this)) return;
         if (checkSelfPermission("android.permission.RECORD_AUDIO") != PackageManager.PERMISSION_GRANTED) return;
         talk = false; hush(); voice = new Voice(this);
-        JSONObject last = Store.last(this);
-        if (last != null && !(last.opt("endNo") instanceof Integer) && !last.optBoolean("asked")) askDone(last, 0); else askStart(0, "");
-    }
-    private void askDone(JSONObject last, int tries) {
-        voice.ask(tries == 0 ? "前回は、何番まで終わりましたか？" : "番号を、もう一度お願いします。", a -> {
-            Talk t = a == null ? new Talk() : Talk.parse(a); int no = t.done > 0 ? t.done : a == null ? -1 : Talk.bare(a);
-            if (a != null) Store.log(this, "声の指示: " + a);
-            if (no > 0) {
-                String m = WatchService.setEndNo(this, "" + no); start.setText("" + Store.next(this)); info.setText(m); refreshLog();
-                if (Store.last(this).opt("endNo") instanceof Integer) { askStart(0, no + "番まで記録しました。"); return; }
-                if (tries < 2) { voice.say(m, () -> askDone(last, tries + 1)); return; }
-            }
-            if (t.stop) { bye(); return; }
-            if (!t.skip && tries < 2) { askDone(last, tries + 1); return; }
-            try { Store.p(this).edit().putString("last", last.put("asked", true).toString()).commit(); } catch (Exception e) { }
-            askStart(0, "番号は空欄のままにします。");
-        });
+        askStart(0, "");
     }
     private void askStart(int tries, String before) {
         voice.ask(before + num(start, 1) + "番から始めますか？", a -> {
@@ -227,7 +211,7 @@ public class MainActivity extends Activity {
                 List<Problems.Item> l = Store.items(this, from, n);
                 List<String> bad = Problems.errors(l, from);
                 if (!bad.isEmpty()) throw new Exception(String.join("\n", bad));
-                String text = Problems.prompt(l, false);
+                String text = Problems.prompt(l, false); Store.p(this).edit().putInt("to", l.get(l.size() - 1).no).commit();
                 ui(() -> { go.setEnabled(true); Store.log(this, l.get(0).no + "〜" + l.get(l.size() - 1).no + "番を取得（" + l.size() + "問）"); watch(l.get(0).no); share(text); });
             } catch (Exception e) { ui(() -> { go.setEnabled(true); info.setText("開始できません：" + e.getMessage()); }); }
         }).start();

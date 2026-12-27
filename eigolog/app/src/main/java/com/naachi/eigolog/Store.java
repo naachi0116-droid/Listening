@@ -99,7 +99,7 @@ final class Store {
             JSONObject a = active(c);
             if (a != null) {
                 int from = a.getInt("from"), cur = a.optInt("done", 0);
-                a.put("done", cur == 0 ? (d > 0 ? from : 0) : Math.max(from, cur + d)); setActive(c, a);
+                a.put("done", cur == 0 ? (d > 0 ? from : 0) : Math.max(from, cur + d)).put("hand", true).put("by", "本人入力"); setActive(c, a);
                 return a.getInt("done") + "番";
             }
             JSONObject s = last(c); if (s == null) return "対象なし";
@@ -184,10 +184,10 @@ final class Store {
             .put("date", fmt("yyyy-MM-dd", st)).put("start", fmt("HH:mm", st))
             .put("end", estimated ? "" : fmt("HH:mm", end)).put("minutes", Tracker.minutes(st, end))
             .put("startNo", a.getInt("from")).put("endNo", a.optInt("done") > 0 ? (Object) a.getInt("done") : "")
-            .put("note", how + (estimated ? "（推定。最後に確認できた時刻 " + fmt("HH:mm", end) + "）" : ""));
+            .put("by", a.optString("by", "本人入力")).put("note", how + (estimated ? "（推定。最後に確認できた時刻 " + fmt("HH:mm", end) + "）" : ""));
         enqueue(c, s); setActive(c, null);
         p(c).edit().putString("last", s.toString()).commit();
-        if (a.optInt("done") > 0) p(c).edit().putInt("next", a.getInt("done") + 1).commit();
+        if (a.optInt("done") > 0) p(c).edit().putInt("next", Math.max(next(c), a.getInt("done") + 1)).commit(); // 復習では本来の続きを戻さない
         return s;
     }
 }

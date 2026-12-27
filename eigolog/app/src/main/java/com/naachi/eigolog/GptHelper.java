@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
 
 /**
  * 本人が許可した場合だけ、学習開始の直後に ChatGPT の「送信」と「音声会話」を1回ずつ代わりに押す。
- * 対象は ChatGPT アプリだけ。開始から90秒を過ぎたら何もしない。このアプリが渡した文が入力欄にあるときしか送信しない。
+ * 計測中は、完了した番号を記録するために ChatGPT の画面の文字も見る（番号だけを使い、会話の文章は保存も送信もしない）。
+ * 対象は ChatGPT アプリだけ。開始から90秒を過ぎたらボタンは押さない。このアプリが渡した文が入力欄にあるときしか送信しない。
  */
 public class GptHelper extends AccessibilityService {
     static final Pattern SEND = Pattern.compile("(?i)^(send|send (prompt|message)|submit|送信|(プロンプト|メッセージ)(を|の)?送信(する)?|送信する)$");
@@ -51,6 +52,16 @@ public class GptHelper extends AccessibilityService {
         if (w == null) w = getWindows();
         for (android.view.accessibility.AccessibilityWindowInfo x : w) { AccessibilityNodeInfo n = x.getRoot(); if (n != null && Correct.GPT.contentEquals(s(n.getPackageName()))) return n; }
         return null;
+    }
+    /** 今 ChatGPT の画面に出ている文字。見えていなければ null */
+    static List<String> texts() {
+        GptHelper g = me; if (g == null) return null;
+        try {
+            AccessibilityNodeInfo r = g.gpt(); if (r == null) return null;
+            List<AccessibilityNodeInfo> l = new ArrayList<>(); g.all(r, l, 0); List<String> t = new ArrayList<>();
+            for (AccessibilityNodeInfo n : l) { if (n.isEditable()) continue; String a = s(n.getText()), b = s(n.getContentDescription()); if (!a.isEmpty()) t.add(a); if (!b.isEmpty() && !b.equals(a)) t.add(b); }
+            return t;
+        } catch (RuntimeException e) { return null; }
     }
     static boolean arm() { return arm(false); }
     /** @param speech 録音の添削なら true。録音の受け渡しと返事に時間がかかるので長めに待つ */

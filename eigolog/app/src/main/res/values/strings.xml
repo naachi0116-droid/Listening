@@ -1,2 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><string name="helper_desc">学習開始の直後だけ、ChatGPT の「送信」と「音声会話」のボタンを代わりに押します。ほかのアプリは操作しません。</string></resources>
+<resources><string name="helper_desc">学習開始の直後だけ、ChatGPT の「送信」と「音声会話」のボタンを代わりに押します。学習の計測中は、終了番号を記録するために ChatGPT の画面の文字から番号だけを読み取ります。会話の文章は保存しません。ほかのアプリは見ません。</string></resources>

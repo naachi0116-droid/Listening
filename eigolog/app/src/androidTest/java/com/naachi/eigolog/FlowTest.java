@@ -77,6 +77,7 @@ public class FlowTest {
         until("送信を自動で押す", 20000, () -> Store.p(c).getString("log", "").contains("送信ボタンを押しました"));
         until("音声会話を自動で押す", 20000, () -> Store.p(c).getString("log", "").contains("音声会話のボタンを押しました"));
         until("押したあとの会話開始を検知", 20000, () -> Store.active(c) != null);
+        until("終了番号を画面から記録", 40000, () -> Store.active(c).optInt("done") == 8);
         // 車のボタンでスピーチ録音。ChatGPT（代役）がマイクを使っている間は待ち、閉じたら自動で始まる
         Speech.allowSilence = true; int had = Speech.list(c).size();
         mc.getTransportControls().sendCustomAction("speech", null);
@@ -96,6 +97,7 @@ public class FlowTest {
         assertNotNull("開始番号を表示", d.findObject(By.text("7")));
         tap(".*学習を終了する.*");
         until("画面のボタンで終了", 10000, () -> !WatchService.running);
+        assertEquals(8, Store.last(c).getInt("endNo")); assertTrue(Store.last(c).getString("by").startsWith("アプリ")); assertEquals(9, Store.next(c));
         assertTrue("添削ボタン", new UiScrollable(new UiSelector().scrollable(true)).scrollTextIntoView("ChatGPTで添削（最新の録音）"));
         // 車のボタンだけで、ホーム画面から ChatGPT（代役）を開き、送信と音声会話まで進む
         d.executeShellCommand("am force-stop com.openai.chatgpt"); d.pressHome(); Thread.sleep(12000);

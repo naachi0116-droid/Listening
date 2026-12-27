@@ -14,8 +14,10 @@ public class Main extends Activity {
             try (java.io.InputStream in = getContentResolver().openInputStream(u)) { byte[] h = new byte[4]; in.read(h); if (new String(h).equals("RIFF")) size[0] = in.available(); } catch (Exception x) { throw new RuntimeException(x); }
         }
         String reply = u == null ? "準備できました。" : size[0] > 100000 ? "文字起こし…\n【添削おわり】" : "音声を確認できません";
-        send.setOnClickListener(x -> { e.setText(""); new Handler().postDelayed(() -> { TextView t = new TextView(this); t.setText(reply); v.addView(t); }, 2500); });
-        voice.setOnClickListener(x -> { rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000, 16, 2, 6400); rec.startRecording(); });
+        send.setOnClickListener(x -> { TextView p = new TextView(this); p.setMaxLines(3); p.setText(e.getText().toString()); v.addView(p); e.setText(""); new Handler().postDelayed(() -> { TextView t = new TextView(this); t.setText(reply); v.addView(t); }, 2500); });
+        voice.setOnClickListener(x -> { rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000, 16, 2, 6400); rec.startRecording();
+            String[] say = {"第7問。見本7", "次", "第8問。見本8", "50番からやりたい", "最後に完了した番号は8番です。音声を閉じてください"};
+            for (int i = 0; i < say.length; i++) { String w = say[i]; new Handler().postDelayed(() -> { TextView t = new TextView(this); t.setText(w); v.addView(t); }, 6000 + i * 3000); } });
     }
     @Override protected void onDestroy() { if (rec != null) rec.release(); super.onDestroy(); }
 }

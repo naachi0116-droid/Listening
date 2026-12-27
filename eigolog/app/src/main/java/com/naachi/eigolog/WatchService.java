@@ -46,6 +46,18 @@ public class WatchService extends Service {
         }
     };
 
+    private Done dn; private int looks = 0;
+    /** 計測中は4秒ごとに ChatGPT の画面を見て、完了した番号を控える */
+    private final Runnable eye = new Runnable() { @Override public void run() { if (t == null) return; number(); h.postDelayed(this, 4000); } };
+    private void number() {
+        List<String> x = GptHelper.texts(); if (x == null || dn == null) return;
+        JSONObject a = Store.active(this);
+        if (a == null) { dn.before(x); return; }
+        looks++; int n = dn.read(x);
+        if (n == 0 || a.optBoolean("hand") || a.optInt("done") == n) return;
+        try { Store.setActive(this, a.put("done", n).put("by", "アプリがChatGPTの画面から確認")); CarService.refresh(); } catch (Exception e) { Store.log(this, "番号の控えエラー: " + e); }
+    }
+
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
@@ -61,10 +73,11 @@ public class WatchService extends Service {
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "eigolog:watch");
         wake.acquire(4 * 3600_000L);
         t = new Tracker(System.currentTimeMillis(), GRACE, WAIT); mf = new MicFilter();
+        int to = Store.p(this).getInt("to", 0); dn = new Done(from, to >= from ? to : from + 60); looks = 0;
         runningFrom = from; running = true; CarService.refresh();
         Store.log(this, "監視開始（" + from + "番から）");
         am.registerAudioRecordingCallback(cb, h);
-        h.post(tick);
+        h.post(tick); h.post(eye);
         return START_NOT_STICKY;
     }
 
@@ -146,8 +159,9 @@ public class WatchService extends Service {
         } catch (Exception e) { Store.log(this, "エラー: " + e); close(); }
     }
     private void end(long at, String how) throws Exception {
-        JSONObject a = Store.active(this);
+        number(); JSONObject a = Store.active(this);
         if (a != null) {
+            Store.log(this, a.optInt("done") > 0 ? "終了番号 " + a.getInt("done") + "番" : "終了番号は読み取れず（画面を見た回数 " + looks + "）");
             JSONObject s = Store.finish(this, a, at, false, how);
             Store.log(this, how + " " + s.getString("start") + "〜" + s.getString("end") + "（" + s.getLong("minutes") + "分）");
             ask(s);
@@ -155,13 +169,13 @@ public class WatchService extends Service {
         }
         close();
     }
-    /** 最終完了番号はアプリから見えないので、本人に聞く。答えがなければ空欄のまま */
+    /** 結果を知らせる。番号は聞かない。違っていたときだけ、ここから直せる */
     private void ask(JSONObject s) throws Exception {
-        Notification.Action act = new Notification.Action.Builder(null, "最後に完了した番号", svc(2, "answer", PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+        Notification.Action act = new Notification.Action.Builder(null, "番号を直す", svc(2, "answer", PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
             .addRemoteInput(new RemoteInput.Builder("no").setLabel("例：" + (from + 2)).build()).build();
         getSystemService(NotificationManager.class).notify(2, new Notification.Builder(this, "done")
             .setSmallIcon(android.R.drawable.ic_menu_edit).setContentTitle("学習 " + s.getLong("minutes") + "分を記録しました")
-            .setContentText(s.opt("endNo") instanceof Integer ? s.getInt("endNo") + "番まで完了。違う場合は入力してください" : "何番まで完了しましたか？").addAction(act)
+            .setContentText(s.opt("endNo") instanceof Integer ? s.getInt("endNo") + "番まで完了と記録しました" : "番号は読み取れませんでした。次も" + s.getInt("startNo") + "番から始めます").addAction(act)
             .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE)).build());
     }
     private void answer(Intent i) {
@@ -178,7 +192,7 @@ public class WatchService extends Service {
             JSONObject s = new JSONObject(Store.p(c).getString("last", "{}"));
             if (!s.has("id")) return "対象の記録がありません";
             if (no < s.getInt("startNo") - 1 || no > s.getInt("startNo") + 60) return no + "番は開始番号と合いません。アプリで確認してください";
-            s.put("endNo", no); Store.enqueue(c, s);
+            s.put("endNo", no).put("by", "本人入力"); Store.enqueue(c, s);
             Store.p(c).edit().putString("last", s.toString()).putInt("next", no + 1).commit(); CarService.refresh();
             SyncJob.schedule(c); Store.log(c, "終了番号 " + no + "番を追記");
             return no + "番まで完了、と記録します";
@@ -186,7 +200,7 @@ public class WatchService extends Service {
     }
     private void close() {
         t = null; running = false;
-        h.removeCallbacks(tick);
+        h.removeCallbacks(tick); h.removeCallbacks(eye);
         if (am != null) am.unregisterAudioRecordingCallback(cb);
         if (wake != null && wake.isHeld()) wake.release();
         if (sp == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); } // 録音中なら、保存が終わるまで止めない
