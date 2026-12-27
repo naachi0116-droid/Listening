@@ -32,7 +32,7 @@ final class CarStart {
         }).start();
     }
     @SuppressWarnings("deprecation")
-    private static void open(Context c, int no, String text) {
+    static void open(Context c, int no, String text) {
         busy = false; Context g = GptHelper.context();
         if (g == null) { CarService.say("自動送信の許可が切れました"); return; }
         try {

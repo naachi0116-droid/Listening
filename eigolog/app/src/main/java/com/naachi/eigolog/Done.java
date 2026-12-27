@@ -12,6 +12,7 @@ final class Done {
     private static final Pattern ASK = Pattern.compile("第\\s*(\\d{1,4})\\s*[問番]|^(\\d{1,4})\\s*番\\s*[。、,.:：]");
     private static final Pattern END = Pattern.compile("最後に完了した(?:登録)?番号は[、\\s]*第?\\s*(\\d{1,4})");
     private static final Pattern MANY = Pattern.compile("第\\s*\\d{1,4}\\s*問");
+    private static final Pattern MOVE = Pattern.compile("(\\d{1,4})\\s*番に切り替えます");
     private final int from, to; private final Set<String> old = new HashSet<>();
     private int asked = 0, said = 0, saidAt = 0, last = 0;
     /** @param to 渡した最後の番号 */
@@ -19,6 +20,18 @@ final class Done {
 
     /** 会話が始まる前から画面にあった文字は、前の回のものかもしれないので使わない */
     void before(Collection<String> texts) { old.addAll(texts); }
+    /** ChatGPT が切り替えを伝えていたら、次に渡す最初の番号。なければ 0 */
+    int move(Collection<String> texts) {
+        for (String raw : texts) if (raw.startsWith("登録英文：")) return 0;
+        int n = 0;
+        for (String raw : texts) {
+            if (old.contains(raw)) continue;
+            String s = Normalizer.normalize(raw, Normalizer.Form.NFKC); if (s.contains("【") || s.startsWith("・")) continue;
+            Matcher m = MOVE.matcher(s); while (m.find()) n = Integer.parseInt(m.group(1));
+            if (n == 0 && s.contains("用意した問題は終わりです")) n = to + 1;
+        }
+        return n;
+    }
     /** 画面の文字を渡すたびに、分かっている完了番号を返す。まだ分からなければ 0 */
     int read(Collection<String> texts) {
         int end = 0; boolean all = false;

@@ -53,9 +53,49 @@ public class WatchService extends Service {
         List<String> x = GptHelper.texts(); if (x == null || dn == null) return;
         JSONObject a = Store.active(this);
         if (a == null) { dn.before(x); return; }
-        looks++; int n = dn.read(x);
+        looks++; int n = dn.read(x), to = dn.move(x);
+        if (to > 0 && !moving) move(to, x);
         if (n == 0 || a.optBoolean("hand") || a.optInt("done") == n) return;
         try { Store.setActive(this, a.put("done", n).put("by", "アプリがChatGPTの画面から確認")); CarService.refresh(); } catch (Exception e) { Store.log(this, "番号の控えエラー: " + e); }
+    }
+
+    private boolean moving = false;
+    /** 「50番をやりたい」と言われたときと、渡した問題が終わったとき。今の回を記録し、新しい問題を渡して音声会話を始め直す */
+    private void move(int no, List<String> seen) {
+        if (sp != null) return;
+        moving = true; Store.log(this, no + "番からに切り替えます"); final Tracker mine = t;
+        if (getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) { stay(seen, "スマホがロック中なので切り替えられません"); return; }
+        new Thread(() -> {
+            try {
+                List<Problems.Item> l = Store.items(this, no, Store.p(this).getInt("count", 30));
+                List<String> bad = Problems.errors(l, no); if (!bad.isEmpty()) throw new Exception(bad.get(0));
+                h.postDelayed(() -> { // ChatGPT が言い終わるのを待ってから閉じる
+                    if (t != mine) { moving = false; return; }
+                    if (!GptHelper.endVoice()) { Store.log(this, "音声会話を閉じるボタンが見つかりません。画面のボタン名: " + GptHelper.buttons()); CarService.say("音声を閉じると切り替わります"); show("ChatGPTの音声を閉じると、" + no + "番に切り替わります"); }
+                    turn(mine, l, seen, System.currentTimeMillis() + 60_000);
+                }, 3500);
+            } catch (Exception e) { h.post(() -> stay(seen, "切り替えできません：" + e.getMessage())); }
+        }).start();
+    }
+    private void stay(List<String> seen, String why) {
+        moving = false; Store.log(this, why); CarService.say(why); if (t == null) return;
+        show(why); List<String> now = GptHelper.texts(); dn.before(seen); if (now != null) dn.before(now); // 同じ言葉で何度も試さない
+    }
+    private void turn(Tracker mine, List<Problems.Item> l, List<String> seen, long limit) {
+        if (t != mine) { moving = false; return; }
+        check(am.getActiveRecordingConfigurations());
+        if (t != mine) { moving = false; return; }
+        if (t.state != Tracker.State.PAUSED) {
+            if (System.currentTimeMillis() > limit) stay(seen, "音声会話が続いているので、切り替えをやめました"); else h.postDelayed(() -> turn(mine, l, seen, limit), 1000);
+            return;
+        }
+        try {
+            record(t.stopAt, "番号の切り替えで区切り");
+            from = l.get(0).no; int to = l.get(l.size() - 1).no; Store.p(this).edit().putInt("to", to).commit();
+            t = new Tracker(System.currentTimeMillis(), GRACE, WAIT); mf = new MicFilter(); dn = new Done(from, to); looks = 0; runningFrom = from;
+            show(from + "番から始め直しています"); CarStart.open(this, from, Problems.prompt(l, false)); CarService.refresh();
+        } catch (Exception e) { Store.log(this, "切り替えエラー: " + e); }
+        moving = false;
     }
 
     @Override public IBinder onBind(Intent i) { return null; }
@@ -158,8 +198,9 @@ public class WatchService extends Service {
             else close();
         } catch (Exception e) { Store.log(this, "エラー: " + e); close(); }
     }
-    private void end(long at, String how) throws Exception {
-        number(); JSONObject a = Store.active(this);
+    private void end(long at, String how) throws Exception { number(); record(at, how); close(); }
+    private void record(long at, String how) throws Exception {
+        JSONObject a = Store.active(this);
         if (a != null) {
             Store.log(this, a.optInt("done") > 0 ? "終了番号 " + a.getInt("done") + "番" : "終了番号は読み取れず（画面を見た回数 " + looks + "）");
             JSONObject s = Store.finish(this, a, at, false, how);
@@ -167,7 +208,6 @@ public class WatchService extends Service {
             ask(s);
             SyncJob.schedule(this);
         }
-        close();
     }
     /** 結果を知らせる。番号は聞かない。違っていたときだけ、ここから直せる */
     private void ask(JSONObject s) throws Exception {

@@ -31,12 +31,13 @@ public class GptHelper extends AccessibilityService {
         return s != null && s.contains(c.getPackageName() + "/");
     }
     private static final Pattern END = Pattern.compile("(?i)^((end|close|exit|stop).*(voice|conversation|call|chat)|(音声|会話|ボイス).*(終了|閉じ|停止).*|終了)$");
-    /** スピーチ録音のボタンを押したときだけ、ChatGPT が前面にあれば音声会話を閉じる */
-    static void endVoice() {
-        GptHelper g = me; if (g == null) return;
-        AccessibilityNodeInfo r = g.gpt(); if (r == null) return;
+    /** スピーチ録音のボタンを押したときと、番号の切り替えを頼まれたときだけ、ChatGPT が前面にあれば音声会話を閉じる */
+    static boolean endVoice() {
+        GptHelper g = me; if (g == null) return false;
+        AccessibilityNodeInfo r = g.gpt(); if (r == null) return false;
         List<AccessibilityNodeInfo> l = new ArrayList<>(); g.all(r, l, 0);
-        for (AccessibilityNodeInfo n : l) { String d = s(n.getContentDescription()); if (d.length() < 40 && END.matcher(d).find() && g.click(n)) { Store.log(g, "音声会話を閉じました（" + d + "）"); return; } }
+        for (AccessibilityNodeInfo n : l) { String d = s(n.getContentDescription()); if (d.length() < 40 && END.matcher(d).find() && g.click(n)) { Store.log(g, "音声会話を閉じました（" + d + "）"); return true; } }
+        return false;
     }
     /** 裏からでも画面を開けるのは、許可されたこのサービスだけ */
     static Context context() { return me; }
@@ -105,9 +106,13 @@ public class GptHelper extends AccessibilityService {
     }
     /** 押せなかったときは、調整用にボタン名だけを記録する（会話の本文は記録しない） */
     private void giveUp() {
+        Store.log(this, (step == 1 ? "送信ボタン" : "音声ボタン") + "を見つけられませんでした。画面のボタン名: " + names()); step = 0;
+    }
+    static String buttons() { GptHelper g = me; return g == null ? "" : g.names(); }
+    private String names() {
         StringBuilder b = new StringBuilder(); List<AccessibilityNodeInfo> l = new ArrayList<>();
         AccessibilityNodeInfo r = gpt(); if (r != null) all(r, l, 0);
         for (AccessibilityNodeInfo n : l) { String d = s(n.getContentDescription()); if (!d.isEmpty() && d.length() < 40) b.append('[').append(d).append(']'); }
-        Store.log(this, (step == 1 ? "送信ボタン" : "音声ボタン") + "を見つけられませんでした。画面のボタン名: " + b); step = 0;
+        return b.toString();
     }
 }

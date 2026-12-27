@@ -101,12 +101,16 @@ public class FlowTest {
         assertTrue("添削ボタン", new UiScrollable(new UiSelector().scrollable(true)).scrollTextIntoView("ChatGPTで添削（最新の録音）"));
         // 車のボタンだけで、ホーム画面から ChatGPT（代役）を開き、送信と音声会話まで進む
         d.executeShellCommand("am force-stop com.openai.chatgpt"); d.pressHome(); Thread.sleep(12000);
-        Store.p(c).edit().putString("log", "").commit();
+        Store.p(c).edit().putString("log", "").putInt("count", 2).commit();
         mc.getTransportControls().playFromMediaId("gpt", null);
         until("車: ChatGPTを開く", 15000, () -> Store.p(c).getString("log", "").contains("車のボタンから ChatGPT を開きました"));
         until("車: 送信まで自動", 25000, () -> Store.p(c).getString("log", "").contains("送信ボタンを押しました"));
         until("車: 音声会話まで自動", 25000, () -> Store.p(c).getString("log", "").contains("音声会話のボタンを押しました"));
         until("車: 計測開始", 20000, () -> Store.active(c) != null);
+        until("渡した問題が終わったら続きを自動で渡す", 90000, () -> Store.active(c) != null && Store.active(c).getInt("from") == 11);
+        assertEquals(9, Store.last(c).getInt("startNo")); assertEquals(10, Store.last(c).getInt("endNo"));
+        until("途中で30番を頼まれたら切り替える", 90000, () -> Store.active(c) != null && Store.active(c).getInt("from") == 30);
+        assertEquals(11, Store.last(c).getInt("startNo")); assertEquals("", Store.last(c).getString("endNo")); assertEquals(11, Store.next(c)); assertTrue(WatchService.running);
         System.out.println(Store.p(c).getString("log", ""));
     }
 }
