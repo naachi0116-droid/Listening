@@ -1309,7 +1309,7 @@ async function splitLongByAudio(sc, data, rate, max, onStep){
       const a = bounds[i], b = bounds[i+1]; let txt = "";
       try{ const r = await transcribeChunk(wavChunk(data, rate, Math.floor(a*rate), Math.floor(b*rate)), "en"); txt = (r.segments||[]).map(z=>(z.text||"").trim()).join(" ").trim(); }catch(e){ console.warn(e); }
       if(!txt) txt = i === 0 ? x.en : "…";
-      out.push({s: Math.round(a*100)/100, e: Math.round(b*100)/100, en: txt});
+      out.push({s: Math.round(a*100)/100, e: Math.round(b*100)/100, en: txt, fb: i > 0 ? 1 : 0, fa: i < bounds.length-2 ? 1 : 0});
     }
     n++; if(onStep) onStep(n);
   }
@@ -1353,7 +1353,9 @@ function splitLong(sc, words, max){
       let tb = snap((tE(bk-1) + tS(bk)) / 2); tb = Math.min(en - 1, Math.max(st + 1, tb));
       cut(i0, bk-1, st, tb); cut(bk, i1, tb, en);
     };
+    const n0 = out.length;
     cut(0, toks.length-1, x.s, x.e);
+    if(out.length - n0 > 1) for(let q=n0; q<out.length; q++){ if(q > n0) out[q].fb = 1; if(q < out.length-1) out[q].fa = 1; }
   }
   return out;
 }
@@ -1399,10 +1401,11 @@ function splitSentences(segsIn){
 // 和訳：1行ずつ番号を付けて送り、番号で受け取る（行がまとめられたりずれたりしないように）。
 // 数が合わないときは、小さく分けて送り直す
 async function translateBatch(part){
-  const src = {}; part.forEach((x,k)=>{ src[String(k+1)] = x.en; });
+  // 長い文を分けたかけらは「…」を付けて送り、そのかけらの部分だけを訳してもらう（前後の行の内容が混ざらないように）
+  const src = {}; part.forEach((x,k)=>{ src[String(k+1)] = (x.fb ? "… " : "") + x.en + (x.fa ? " …" : ""); });
   const r = await fetch("https://api.openai.com/v1/chat/completions", {method:"POST", headers:{Authorization:"Bearer "+S.key, "Content-Type":"application/json"},
     body:JSON.stringify({model:"gpt-4.1-mini", temperature:0, response_format:{type:"json_object"},
-      messages:[{role:"system", content:'You translate English subtitle lines into natural Japanese for a learner. The input is a JSON object mapping line numbers to English lines. Translate EACH line on its own (never merge, split or move content between lines, even if a sentence continues on the next line). Return a JSON object with exactly the same keys, each mapped to the Japanese translation of that same line.'},
+      messages:[{role:"system", content:'You translate English subtitle lines into natural Japanese for a learner. The input is a JSON object mapping line numbers to English lines. Translate EACH line on its own (never merge, split or move content between lines, even if a sentence continues on the next line). Lines that start or end with "…" are fragments of a longer sentence: translate ONLY the words in that line, as a fragment, and keep the "…" in the Japanese (e.g. "One of the big points of his speech was talking about the need for a stability …" → "彼の演説の大きなポイントの一つは、安定化の必要性について話したことでした…", and "… or deterrence force in Ukraine to keep the peace." → "…あるいは平和を保つためのウクライナでの抑止部隊について"). Never put words from another line into a line. Return a JSON object with exactly the same keys, each mapped to the Japanese translation of that same line.'},
                 {role:"user", content:JSON.stringify(src)}]})});
   if(!r.ok) throw new Error("和訳 " + r.status);
   const j = await r.json(); const o = JSON.parse(j.choices[0].message.content) || {};
