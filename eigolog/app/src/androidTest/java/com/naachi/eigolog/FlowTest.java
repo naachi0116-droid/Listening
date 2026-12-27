@@ -68,7 +68,7 @@ public class FlowTest {
         JSONObject s = Store.last(c);
         assertTrue(s.toString(), Math.abs(stopped - new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm") {{ setTimeZone(java.util.TimeZone.getTimeZone("Europe/Amsterdam")); }}
             .parse(s.getString("date") + " " + s.getString("end")).getTime()) < 75000);
-        assertEquals(6, s.getInt("endNo")); assertEquals(7, Store.next(c)); assertEquals(1, Store.pending(c)); assertFalse(WatchService.running);
+        assertEquals(6, s.getInt("endNo")); assertEquals(7, Store.next(c)); assertEquals(1, Store.pending(c)); until("監視も終わる", 5000, () -> !WatchService.running);
         until("車: 結果を表示", 5000, () -> title().contains("分を記録"));
 
         d.wakeUp(); d.executeShellCommand("wm dismiss-keyguard");
