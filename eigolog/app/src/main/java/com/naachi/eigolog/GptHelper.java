@@ -33,18 +33,30 @@ public class GptHelper extends AccessibilityService {
     /** スピーチ録音のボタンを押したときだけ、ChatGPT が前面にあれば音声会話を閉じる */
     static void endVoice() {
         GptHelper g = me; if (g == null) return;
-        AccessibilityNodeInfo r = g.getRootInActiveWindow();
-        if (r == null || !"com.openai.chatgpt".contentEquals(s(r.getPackageName()))) return;
+        AccessibilityNodeInfo r = g.gpt(); if (r == null) return;
         List<AccessibilityNodeInfo> l = new ArrayList<>(); g.all(r, l, 0);
         for (AccessibilityNodeInfo n : l) { String d = s(n.getContentDescription()); if (d.length() < 40 && END.matcher(d).find() && g.click(n)) { Store.log(g, "音声会話を閉じました（" + d + "）"); return; } }
     }
     /** 裏からでも画面を開けるのは、許可されたこのサービスだけ */
     static Context context() { return me; }
+    private static volatile boolean seen = false;
+    /** 直前の開始のあと、ChatGPT の画面が見えたか */
+    static boolean seen() { return seen; }
+    /** 車の画面のほうが操作対象になっていても、スマホ側の ChatGPT を見つける */
+    private AccessibilityNodeInfo gpt() {
+        AccessibilityNodeInfo r = getRootInActiveWindow();
+        if (r != null && Correct.GPT.contentEquals(s(r.getPackageName()))) return r;
+        List<android.view.accessibility.AccessibilityWindowInfo> w = null;
+        if (android.os.Build.VERSION.SDK_INT >= 30) w = getWindowsOnAllDisplays().get(android.view.Display.DEFAULT_DISPLAY);
+        if (w == null) w = getWindows();
+        for (android.view.accessibility.AccessibilityWindowInfo x : w) { AccessibilityNodeInfo n = x.getRoot(); if (n != null && Correct.GPT.contentEquals(s(n.getPackageName()))) return n; }
+        return null;
+    }
     static boolean arm() { return arm(false); }
     /** @param speech 録音の添削なら true。録音の受け渡しと返事に時間がかかるので長めに待つ */
     static boolean arm(boolean speech) {
         if (me == null) return false;
-        fix = speech; until = System.currentTimeMillis() + (speech ? 240_000 : 90_000); step = 1; me.h.removeCallbacks(me.look); me.h.postDelayed(me.look, 1200); return true;
+        seen = false; fix = speech; until = System.currentTimeMillis() + (speech ? 240_000 : 90_000); step = 1; me.h.removeCallbacks(me.look); me.h.postDelayed(me.look, 1200); return true;
     }
     @Override protected void onServiceConnected() { me = this; }
     @Override public void onAccessibilityEvent(AccessibilityEvent e) { }
@@ -61,8 +73,8 @@ public class GptHelper extends AccessibilityService {
         return false;
     }
     private void scan() {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null || !"com.openai.chatgpt".contentEquals(s(root.getPackageName()))) return;
+        AccessibilityNodeInfo root = gpt(); if (root == null) return;
+        seen = true;
         List<AccessibilityNodeInfo> l = new ArrayList<>(); all(root, l, 0);
         if (step == 1) {
             boolean mine = false;
@@ -83,8 +95,7 @@ public class GptHelper extends AccessibilityService {
     /** 押せなかったときは、調整用にボタン名だけを記録する（会話の本文は記録しない） */
     private void giveUp() {
         StringBuilder b = new StringBuilder(); List<AccessibilityNodeInfo> l = new ArrayList<>();
-        AccessibilityNodeInfo r = getRootInActiveWindow();
-        if (r != null && "com.openai.chatgpt".contentEquals(s(r.getPackageName()))) all(r, l, 0);
+        AccessibilityNodeInfo r = gpt(); if (r != null) all(r, l, 0);
         for (AccessibilityNodeInfo n : l) { String d = s(n.getContentDescription()); if (!d.isEmpty() && d.length() < 40) b.append('[').append(d).append(']'); }
         Store.log(this, (step == 1 ? "送信ボタン" : "音声ボタン") + "を見つけられませんでした。画面のボタン名: " + b); step = 0;
     }

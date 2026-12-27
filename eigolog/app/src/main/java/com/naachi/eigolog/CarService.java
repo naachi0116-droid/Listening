@@ -26,9 +26,15 @@ public class CarService extends MediaBrowserService {
     /** 状態が変わったら車の画面を描き直す */
     static void refresh() { new Handler(Looper.getMainLooper()).post(() -> { if (me != null) me.draw(); }); }
 
+    private static volatile String note = ""; private static volatile long noteUntil = 0;
+    /** 車の画面に短い案内を出す */
+    static void say(String s) { note = s; noteUntil = System.currentTimeMillis() + 15_000; refresh(); new Handler(Looper.getMainLooper()).postDelayed(CarService::refresh, 15_500); }
+
     @Override public BrowserRoot onGetRoot(String pkg, int uid, Bundle hints) { return new BrowserRoot("root", null); }
     @Override public void onLoadChildren(String parent, Result<List<MediaBrowser.MediaItem>> r) {
         List<MediaBrowser.MediaItem> l = new ArrayList<>();
+        l.add(new MediaBrowser.MediaItem(new MediaDescription.Builder().setMediaId("gpt").setTitle("ChatGPTで練習を始める")
+            .setSubtitle("スマホのロックを外しておいてください").build(), MediaBrowser.MediaItem.FLAG_PLAYABLE));
         l.add(new MediaBrowser.MediaItem(new MediaDescription.Builder().setMediaId("start").setTitle("学習時間の計測を始める")
             .setSubtitle("問題の送信と音声会話の開始はスマホで").build(), MediaBrowser.MediaItem.FLAG_PLAYABLE));
         r.sendResult(l);
@@ -38,12 +44,12 @@ public class CarService extends MediaBrowserService {
         session = new MediaSession(this, "eigolog");
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { start(); }
-            @Override public void onPlayFromMediaId(String id, Bundle b) { start(); }
+            @Override public void onPlayFromMediaId(String id, Bundle b) { if ("gpt".equals(id)) CarStart.go(CarService.this); else start(); }
             @Override public void onPause() { stop(); }
             @Override public void onStop() { stop(); }
             @Override public void onSkipToNext() { number(1); }
             @Override public void onSkipToPrevious() { number(-1); }
-            @Override public void onCustomAction(String a, Bundle b) { if (a.equals("end")) stop(); if (a.equals("speech")) speech(); }
+            @Override public void onCustomAction(String a, Bundle b) { if (a.equals("end")) stop(); if (a.equals("speech")) speech(); if (a.equals("gpt")) CarStart.go(CarService.this); }
         });
         session.setActive(true);
         setSessionToken(session.getSessionToken());
@@ -83,12 +89,14 @@ public class CarService extends MediaBrowserService {
             title = Speech.state == Speech.State.RECORDING ? "スピーチを録音中" : "スピーチの準備"; sub = Speech.message;
             pos = Speech.startedAt > 0 ? System.currentTimeMillis() - Speech.startedAt : 0;
         }
+        if (System.currentTimeMillis() < noteUntil) { sub = title; title = note; }
         session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, sub).putString(MediaMetadata.METADATA_KEY_ALBUM, "スピーキング練習").build());
         PlaybackState.Builder s = new PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP
                 | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
             .setState(on ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, pos, on && a != null ? 1f : 0f);
+        if (a == null) s.addCustomAction(new PlaybackState.CustomAction.Builder("gpt", "ChatGPTで練習", R.drawable.ic_gpt).build());
         s.addCustomAction(new PlaybackState.CustomAction.Builder("speech", Speech.state == Speech.State.IDLE ? "スピーチを録音" : "録音を終了", R.drawable.ic_rec).build());
         if (on) s.addCustomAction(new PlaybackState.CustomAction.Builder("end", "学習終了", R.drawable.ic_end).build());
         session.setPlaybackState(s.build());
