@@ -1286,6 +1286,35 @@ function splitByPunct(text, ws, s0, e0){
   if(out.length){ out[0].start = s0; out[out.length-1].end = e0; }
   return out;
 }
+/* 単語の時刻が返ってこなかった長い文は、音声の「いちばん音が小さいところ（息つぎ）」で切り、
+   切ったかけらごとにもう一度文字にする（短いので数円もかからない）。文字と時間がずれない */
+async function splitLongByAudio(sc, data, rate, max, onStep){
+  const out = []; let n = 0;
+  const energy = (t0, t1)=>{ const fr = Math.round(rate*0.05), a = Math.floor(t0*rate), b = Math.floor(t1*rate), e = [];
+    for(let p=a; p+fr<=b; p+=fr){ let s = 0; for(let i=p;i<p+fr;i+=2){ const v = data[i]; s += v*v; } e.push(s); } return e; };
+  for(const x of sc){
+    if(x.e - x.s <= max + 0.5){ out.push(x); continue; }
+    const cuts = [];
+    const pick = (st, en)=>{
+      if(en - st <= max + 0.3) return;
+      const e = energy(st, en), lo = Math.ceil(1.5*20), hi = e.length - Math.ceil(1.5*20); if(hi <= lo) return;
+      let best = 1e30, bk = -1;
+      for(let k=lo;k<hi;k++){ let v = 0; for(let j=-2;j<=2;j++) v += e[k+j] || 0; v *= 1 + Math.abs(k - e.length/2) / e.length * 0.8; if(v < best){ best = v; bk = k; } }
+      if(bk < 0) return; const t = st + bk/20 + 0.025; cuts.push(t); pick(st, t); pick(t, en);
+    };
+    pick(x.s, x.e); cuts.sort((a,b)=>a-b);
+    if(!cuts.length){ out.push(x); continue; }
+    const bounds = [x.s, ...cuts, x.e];
+    for(let i=0;i<bounds.length-1;i++){
+      const a = bounds[i], b = bounds[i+1]; let txt = "";
+      try{ const r = await transcribeChunk(wavChunk(data, rate, Math.floor(a*rate), Math.floor(b*rate)), "en"); txt = (r.segments||[]).map(z=>(z.text||"").trim()).join(" ").trim(); }catch(e){ console.warn(e); }
+      if(!txt) txt = i === 0 ? x.en : "…";
+      out.push({s: Math.round(a*100)/100, e: Math.round(b*100)/100, en: txt});
+    }
+    n++; if(onStep) onStep(n);
+  }
+  return out;
+}
 /* 長い文（最長の秒数より長いもの）を、文の途中の「息つぎ（単語と単語のすき間が大きいところ）」で分ける。
    コンマの後ろ、and / but / because などの前も切りやすいところとして少し優先する。短すぎるかけら（1.5秒未満）は作らない */
 function splitLong(sc, words, max){
@@ -1294,18 +1323,23 @@ function splitLong(sc, words, max){
   const out = [];
   for(const x of sc){
     if(x.e - x.s <= max + 0.5){ out.push(x); continue; }
-    const ws = words.filter(w=>w.start >= x.s - 0.3 && w.end <= x.e + 0.3);
+    let ws = words.filter(w=>w.start >= x.s - 0.3 && w.end <= x.e + 0.3);
     const toks = x.en.split(/\s+/).filter(Boolean);
-    if(ws.length < 4 || toks.length < 4){ out.push(x); continue; }
+    if(toks.length < 4){ out.push(x); continue; }
+    // 単語ごとの時刻が返ってこなかったとき（AIの種類による）は、音の大きさから単語の位置を見積もる：
+    // 声のある時間に、単語を文字数に比例して並べる
+    if(ws.length < 4){ out.push(x); continue; }   // 単語の時刻がないものは、あとで音声を切って聞き直す（splitLongByAudio）
     // 文の単語を、単語ごとの時刻と順番に突き合わせる
     const idx = []; let p = 0;
     for(const t of toks){ const n = nw(t); let hit = -1;
       for(let q=p; q<Math.min(ws.length, p+4); q++) if(nw(ws[q].word) === n){ hit = q; break; }
       const at = Math.min(ws.length-1, hit >= 0 ? hit : p); idx.push(at); p = Math.min(ws.length-1, at + 1); }
     const tS = i=>i === 0 ? x.s : ws[idx[i]].start, tE = i=>i === toks.length-1 ? x.e : ws[idx[i]].end;
-    const cut = (i0, i1)=>{
-      const st = tS(i0), en = tE(i1);
-      if(en - st <= max + 0.3 || i1 - i0 < 2){ out.push({s: Math.round(st*100)/100, e: Math.round(en*100)/100, en: toks.slice(i0, i1+1).join(" ")}); return; }
+    // 切る時刻は、選んだ単語の境目の前後1秒で「いちばん音が小さいところ」に合わせる（見積もりの単語位置がずれていても、息つぎで切れる）
+    const snap = t=>{ if(!env) return t; let best = 1e9, bt = t; for(let k=Math.floor((t-1)*20); k<=Math.ceil((t+1)*20); k++){ const v = env[k]; if(v !== undefined && v < best - 1){ best = v; bt = k/20; } } return bt; };
+    const cut = (i0, i1, st, en)=>{
+      const emit = ()=>out.push({s: Math.round(st*100)/100, e: Math.round(en*100)/100, en: toks.slice(i0, i1+1).join(" ")});
+      if(en - st <= max + 0.3 || i1 - i0 < 2) return emit();
       let best = -1e9, bk = -1;
       for(let k=i0+1; k<=i1; k++){
         const a = tE(k-1), b = tS(k); if(a - st < 1.5 || en - b < 1.5) continue;
@@ -1315,10 +1349,11 @@ function splitLong(sc, words, max){
         sc2 -= Math.abs((a + b)/2 - (st + en)/2) / (en - st) * 0.4; // できれば真ん中あたり
         if(sc2 > best){ best = sc2; bk = k; }
       }
-      if(bk < 0){ out.push({s: Math.round(st*100)/100, e: Math.round(en*100)/100, en: toks.slice(i0, i1+1).join(" ")}); return; }
-      cut(i0, bk-1); cut(bk, i1);
+      if(bk < 0) return emit();
+      let tb = snap((tE(bk-1) + tS(bk)) / 2); tb = Math.min(en - 1, Math.max(st + 1, tb));
+      cut(i0, bk-1, st, tb); cut(bk, i1, tb, en);
     };
-    cut(0, toks.length-1);
+    cut(0, toks.length-1, x.s, x.e);
   }
   return out;
 }
@@ -1434,7 +1469,10 @@ async function makeScript(){
     }
     all.sort((a,b)=>a.start-b.start);
     allW.sort((a,b)=>a.start-b.start);
-    const sc = splitLong(splitSentences(all), allW, S.maxSeg || 6);
+    const maxSeg = S.maxSeg || 6;
+    let sc = splitLong(splitSentences(all), allW, maxSeg);
+    logEv("スクリプト：単語の時刻 " + (allW.length ? allW.length + "語" : "なし"));
+    if(sc.some(x=>x.e - x.s > maxSeg + 0.5)){ setProg(88, "長い文を息つぎで分けています…"); sc = await splitLongByAudio(sc, data, rate, maxSeg); }
     await translate(sc);
     me.jaVer = 2;
     me.script = sc; me.scrVer = 3;
