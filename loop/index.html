@@ -2022,7 +2022,7 @@ $("#bImp").onchange = async e=>{
 async function showQuota(){ try{ const e = await navigator.storage.estimate(); $("#quota").textContent = `使用中 ${Math.round(e.usage/1e6)}MB ／ 使える目安 ${Math.round(e.quota/1e6)}MB`; }catch(e){ $("#quota").textContent = "不明"; } }
 document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="hidden") saveMeta(); });
 
-loadSetUI(); loadLib(); resizeCanvas();
+loadSetUI(); loadLib().then(()=>{ try{ if(window.LoopNative && typeof LoopNative.ready === "function") LoopNative.ready(); }catch(e){} }); resizeCanvas();
 </script>
 <script>if("serviceWorker" in navigator) addEventListener("load", ()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body>

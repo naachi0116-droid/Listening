@@ -32,12 +32,14 @@ class LoopService : MediaBrowserService() {
         const val URL = "https://naachi0116-droid.github.io/Listening/loop/?app=1"
         /** 画面（アクティビティ）が閉じても消えないように、WebView はここ（常駐側）で持つ */
         var web: android.webkit.WebView? = null
+        var webReady = false
         val ui = android.os.Handler(android.os.Looper.getMainLooper())
 
         class Bridge {
             @android.webkit.JavascriptInterface fun setMeta(t: String, a: String, al: String, art: String) { ui.post { instance?.setMeta(t, a, al, art) } }
             @android.webkit.JavascriptInterface fun setState(playing: Boolean) { ui.post { instance?.setPlaying(playing) } }
             @android.webkit.JavascriptInterface fun setLibrary(json: String) { ui.post { instance?.setLibrary(json) } }
+            @android.webkit.JavascriptInterface fun ready() { ui.post { instance?.onWebReady() } }
             @android.webkit.JavascriptInterface fun setPos(pos: Double, dur: Double, rate: Double, playing: Boolean) { ui.post { instance?.setPos(pos, dur, rate, playing) } }
             @android.webkit.JavascriptInterface fun version(): String = "3"
         }
@@ -52,6 +54,7 @@ class LoopService : MediaBrowserService() {
                 mediaPlaybackRequiresUserGesture = false; allowFileAccess = true
             }
             w.addJavascriptInterface(Bridge(), "LoopNative")
+            webReady = false
             w.loadUrl(URL)
             web = w
             return w
@@ -135,8 +138,24 @@ class LoopService : MediaBrowserService() {
         }
     }
 
+    // アプリを開かずに車から操作したとき：中身（WebView）を裏で立ち上げ、準備ができてから命令を渡す
+    private val pending = mutableListOf<String>()
     private fun send(a: String) {
-        if (web == null) { ensureWeb(this); ui.postDelayed({ toWeb(a) }, 4000) } else toWeb(a)
+        if (web != null && webReady) { toWeb(a); return }
+        pending += a
+        if (web == null) ensureWeb(this)
+        // 車には「読み込み中」と伝えておく（何も返さないと「選択内容を読み込めませんでした」になる）
+        session.setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_STOP)
+            .setState(PlaybackState.STATE_BUFFERING, 0, 0f).build())
+        try { startForegroundService(Intent(this, LoopService::class.java)) } catch (e: Exception) { }
+        ui.removeCallbacks(giveUp); ui.postDelayed(giveUp, 25000)
+    }
+    private val giveUp = Runnable { if (!webReady) { pending.clear(); pushState() } }
+    fun onWebReady() {
+        webReady = true
+        ui.removeCallbacks(giveUp)
+        val l = pending.toList(); pending.clear()
+        l.forEachIndexed { i, a -> ui.postDelayed({ toWeb(a) }, 300L + i * 300L) }
     }
 
     private fun note(): Notification {
