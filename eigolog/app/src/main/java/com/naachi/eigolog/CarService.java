@@ -17,7 +17,7 @@ import org.json.JSONObject;
 
 /**
  * Android Auto の「メディア」に出す操作画面。音は出さず、音声フォーカスも取らない（ChatGPT の音声を止めないため）。
- * 再生＝計測を始める／一時停止・■＝終了して記録／次・前＝最後に完了した番号を1つ進める・戻す
+ * 再生＝ChatGPT を開いて練習を始める（声の「スピーキング練習を再生して」も同じ）／一時停止・■＝終了して記録／次・前＝最後に完了した番号を1つ進める・戻す
  */
 public class CarService extends MediaBrowserService {
     private static CarService me;
@@ -40,10 +40,15 @@ public class CarService extends MediaBrowserService {
         r.sendResult(l);
     }
     @Override public void onCreate() {
-        super.onCreate(); me = this;
+        super.onCreate(); me = this; born = System.currentTimeMillis();
         session = new MediaSession(this, "eigolog");
         session.setCallback(new MediaSession.Callback() {
-            @Override public void onPlay() { start(); }
+            @Override public void onPlay() { play(0); }
+            /** 車の音声アシスタントから。「320番から」が入っていれば、その番号から */
+            @Override public void onPlayFromSearch(String q, Bundle b) {
+                String s = q == null ? "" : q; Store.log(CarService.this, "車の声の指示: " + s);
+                Talk t = Talk.parse(s); play(t.from > 0 ? t.from : Math.max(0, Talk.number(s)));
+            }
             @Override public void onPlayFromMediaId(String id, Bundle b) { if ("gpt".equals(id)) CarStart.go(CarService.this); else start(); }
             @Override public void onPause() { stop(); }
             @Override public void onStop() { stop(); }
@@ -54,6 +59,13 @@ public class CarService extends MediaBrowserService {
         session.setActive(true);
         setSessionToken(session.getSessionToken());
         draw();
+    }
+    private long born = 0;
+    private void play(int no) {
+        if (WatchService.running && Store.active(CarService.this) != null) return; // もう会話中
+        // 車につないだ直後は、Android Auto が自動で再生を押すことがある。勝手に始めない
+        if (no == 0 && System.currentTimeMillis() - born < 8000) { say("もう一度、再生を押すと始まります"); return; }
+        CarStart.go(this, no);
     }
     private void start() {
         if (WatchService.running) return;
@@ -79,12 +91,12 @@ public class CarService extends MediaBrowserService {
             int done = a.optInt("done");
             title = done > 0 ? done + "番まで完了" : a.optInt("from") + "番から練習中";
             sub = "次・前のボタンで完了番号を変更"; pos = System.currentTimeMillis() - a.optLong("start");
-        } else if (on) { title = "音声会話の開始を待っています"; sub = "スマホのChatGPTで音声会話を始めてください"; }
+        } else if (on) { title = "音声会話の開始を待っています"; sub = "ChatGPTが開かないときは、吹き出しのボタンを押してください"; }
         else if (last != null) {
             Object no = last.opt("endNo");
             title = last.optLong("minutes") + "分を記録しました";
             sub = no instanceof Integer ? no + "番まで完了" : "次のボタンで完了番号を入力（未入力）";
-        } else { title = "次は " + Store.next(this) + "番から"; sub = "再生ボタンで計測を始めます"; }
+        } else { title = "次は " + Store.next(this) + "番から"; sub = "再生ボタンでChatGPTと練習を始めます"; }
         if (Speech.state != Speech.State.IDLE) {
             title = Speech.state == Speech.State.RECORDING ? "スピーチを録音中" : "スピーチの準備"; sub = Speech.message;
             pos = Speech.startedAt > 0 ? System.currentTimeMillis() - Speech.startedAt : 0;
@@ -94,7 +106,7 @@ public class CarService extends MediaBrowserService {
             .putString(MediaMetadata.METADATA_KEY_ARTIST, sub).putString(MediaMetadata.METADATA_KEY_ALBUM, "スピーキング練習").build());
         PlaybackState.Builder s = new PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP
-                | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+                | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
             .setState(on ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, pos, on && a != null ? 1f : 0f);
         if (a == null) s.addCustomAction(new PlaybackState.CustomAction.Builder("gpt", "ChatGPTで練習", R.drawable.ic_gpt).build());
         s.addCustomAction(new PlaybackState.CustomAction.Builder("speech", Speech.state == Speech.State.IDLE ? "スピーチを録音" : "録音を終了", R.drawable.ic_rec).build());

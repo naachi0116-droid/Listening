@@ -50,7 +50,8 @@ public class FlowTest {
             @Override public void onConnected() { mc = new MediaController(c, mb[0].getSessionToken()); up.countDown(); } }, null); mb[0].connect(); });
         assertTrue("車載画面に接続", up.await(15, TimeUnit.SECONDS));
         until("車: 次の番号を表示", 5000, () -> title().contains("5番"));
-        mc.getTransportControls().play();
+        mc.getTransportControls().play(); Thread.sleep(1500); assertFalse("接続直後の自動再生では始めない", WatchService.running);
+        mc.getTransportControls().playFromMediaId("start", null);
         until("車: 計測待ち", 10000, () -> WatchService.running && title().contains("待って"));
 
         c.startActivity(new Intent().setClassName("com.naachi.voicememo", "com.naachi.voicememo.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -102,7 +103,7 @@ public class FlowTest {
         // 車のボタンだけで、ホーム画面から ChatGPT（代役）を開き、送信と音声会話まで進む
         d.executeShellCommand("am force-stop com.openai.chatgpt"); d.pressHome(); Thread.sleep(12000);
         Store.p(c).edit().putString("log", "").putInt("count", 2).commit();
-        mc.getTransportControls().playFromMediaId("gpt", null);
+        mc.getTransportControls().play();
         until("車: ChatGPTを開く", 15000, () -> Store.p(c).getString("log", "").contains("車のボタンから ChatGPT を開きました"));
         until("車: 送信まで自動", 25000, () -> Store.p(c).getString("log", "").contains("送信ボタンを押しました"));
         until("車: 音声会話まで自動", 25000, () -> Store.p(c).getString("log", "").contains("音声会話のボタンを押しました"));
@@ -112,6 +113,11 @@ public class FlowTest {
         until("途中で30番を頼まれたら切り替える", 90000, () -> Store.active(c) != null && Store.active(c).getInt("from") == 30);
         assertEquals(11, Store.last(c).getInt("startNo")); assertEquals("", Store.last(c).getString("endNo")); assertEquals(11, Store.next(c)); assertTrue(WatchService.running);
         until("終了と言わなくても最後の問題まで記録", 40000, () -> Store.active(c).optInt("done") == 31);
+        mc.getTransportControls().pause(); until("車: 一時停止で終了", 10000, () -> !WatchService.running);
+        d.executeShellCommand("am force-stop com.openai.chatgpt"); d.pressHome(); Thread.sleep(12000);
+        mc.getTransportControls().playFromSearch("スピーキング練習で20番から", null);
+        until("車: 声で番号を指定して開始", 20000, () -> Store.p(c).getString("log", "").contains("開きました（20番から）"));
+        until("車: 声の開始で計測", 40000, () -> Store.active(c) != null && Store.active(c).getInt("from") == 20);
         System.out.println(Store.p(c).getString("log", ""));
     }
 }

@@ -106,6 +106,10 @@ public class MainActivity extends Activity {
     private void opened(Intent i) {
         Uri u = Intent.ACTION_VIEW.equals(i.getAction()) ? i.getData() : Intent.ACTION_SEND.equals(i.getAction()) ? (Uri) i.getParcelableExtra(Intent.EXTRA_STREAM) : null;
         if (u != null) { read(u); return; }
+        if ("android.media.action.MEDIA_PLAY_FROM_SEARCH".equals(i.getAction())) {
+            String q = "" + i.getStringExtra(android.app.SearchManager.QUERY); setIntent(new Intent(this, MainActivity.class)); Store.log(this, "アシスタントの指示: " + q);
+            Talk t = Talk.parse(q); CarStart.go(getApplicationContext(), t.from > 0 ? t.from : Math.max(0, Talk.number(q))); return;
+        }
         if ("fix".equals(i.getAction())) { setIntent(new Intent(this, MainActivity.class)); recInfo.setText(Correct.send(this)); return; }
     }
     /** 計測中かどうかで、画面の案内とボタンを切り替える。画面を開いている間は2秒ごとに更新する */

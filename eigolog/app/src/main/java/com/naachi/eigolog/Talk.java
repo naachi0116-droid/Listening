@@ -18,6 +18,8 @@ public final class Talk {
     }
     /** 番号だけを答えたとき（「322」「322番」「322番です」） */
     public static int bare(String raw) { return num(digits(raw), "^\\D{0,4}(\\d+)(?:番|番目)?(?:です|まで|まで終わ.*|まで完了.*|(?:を|に|が).*|だよ|。)*$"); }
+    /** 文の途中にある「320番」 */
+    static int number(String raw) { return num(digits(raw), "(\\d+)番"); }
     private static int num(String s, String re) {
         java.util.regex.Matcher m = java.util.regex.Pattern.compile(re).matcher(s);
         if (!m.find() || m.group(1).length() > 5) return -1;

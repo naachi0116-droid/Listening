@@ -13,7 +13,9 @@ import java.util.List;
 /** 車のボタンから、スマホの ChatGPT を開いて問題を渡し、音声会話まで始める。スマホのロックが外れているときだけ */
 final class CarStart {
     private static volatile boolean busy = false;
-    static void go(Context c) {
+    static void go(Context c) { go(c, 0); }
+    /** @param want 始める番号。0 なら続きから */
+    static void go(Context c, int want) {
         if (busy) return;
         Context g = GptHelper.context();
         if (g == null) { CarService.say("スマホで「ChatGPTの自動送信」を許可してください"); return; }
@@ -21,8 +23,8 @@ final class CarStart {
         busy = true; CarService.say("ChatGPTを開いています");
         new Thread(() -> {
             try {
-                int from = Store.next(c);
-                if (Store.online(c)) try { from = Store.call(c, new org.json.JSONObject().put("action", "status")).optInt("next", from); } catch (Exception e) { Store.log(c, "車から開始: 番号はスマホの控えを使用"); }
+                int from = want > 0 ? want : Store.next(c);
+                if (want <= 0 && Store.online(c)) try { from = Store.call(c, new org.json.JSONObject().put("action", "status")).optInt("next", from); } catch (Exception e) { Store.log(c, "車から開始: 番号はスマホの控えを使用"); }
                 List<Problems.Item> l = Store.items(c, from, Store.p(c).getInt("count", 30));
                 List<String> bad = Problems.errors(l, from);
                 if (!bad.isEmpty()) throw new Exception(bad.get(0));
