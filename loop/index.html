@@ -81,12 +81,14 @@
   <div class="card"><div id="studyCard"></div><button class="btn" id="repBtn" type="button" style="width:100%;margin-top:10px">📋 期間を選んで一覧表を出す（SNS・動画用）</button><div id="repBox" style="display:none"></div><button class="btn pri" id="ytBtn" type="button" style="width:100%;margin-top:8px">🎬 YouTube用「今週の記録」画像を作る</button><div id="ytBox" style="display:none"></div></div>
   <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>📻 ポッドキャスト</b></div>
     <div style="display:flex;gap:6px;margin-top:8px"><button class="btn" id="podBtn1" type="button" style="flex:1">🌱 6 Minute English<br><span class="small">B1〜B2・ゆっくり</span></button><button class="btn" id="podBtn" type="button" style="flex:1">📰 Global News<br><span class="small">B2〜C1・ニュース</span></button></div><div id="podList"></div></div>
+  <div class="card"><b>📁 Googleドライブの教材</b><div id="drvBox"></div></div>
   <div class="card">
     <div class="row">
       <input id="q" placeholder="🔍 タイトル・タグ・スクリプトで検索">
       <label class="btn pri" style="flex:0 0 auto;margin:0">＋ 追加<input id="addFile" type="file" accept="audio/*,video/*,.m4a,.mp3,.mp4,.wav,.aac,.ogg,.webm" multiple style="display:none"></label>
     </div>
     <div class="chips" id="tags"></div>
+    <div class="row" id="libSortRow" style="margin-top:8px"><select id="libSort" aria-label="並び順"><option value="">最近聞いた順</option><option value="level">英語レベル順</option><option value="cat">カテゴリー別</option><option value="nation">国籍別</option></select><select id="libLevel" aria-label="英語レベル"><option value="">すべてのレベル</option></select></div>
   </div>
   <div class="card" id="list"></div>
   <p class="small">一度「追加」したファイルはアプリの中に保存されるので、次からはここから選ぶだけです。名前やタグ（BBC、ニュース、商談など）は ✏️ で自由に変えられます。動画ファイルを入れた場合は音声だけを再生します。</p>
@@ -107,6 +109,8 @@
     </div>
     <button class="btn" id="bTalk" style="width:100%;margin-top:6px">🤖 AIと声で話す（車：ハンドルの「次」を素早く2回）</button>
     <div id="voiceHint" class="small" style="display:none;text-align:center;color:var(--mk);margin-top:4px"></div>
+    <button class="btn" id="bConv" type="button" style="width:100%;margin-top:8px;display:none"></button>
+    <button class="btn" id="bConvFix" type="button" style="width:100%;margin-top:6px;display:none"></button>
     <button class="btn" id="bScr" style="width:100%;margin-top:8px">📝 スクリプト</button>
     <button class="btn" id="bSplit" type="button" style="width:100%;margin-top:8px;display:none">✂ このファイルを15分ずつに分ける（長くてスクリプトが作れないとき）</button>
     <button class="btn" id="bAutoCut" style="width:100%;margin-top:8px">✂ 区切りを作り直す（文の切れ目＋息つぎ）</button>
@@ -313,7 +317,7 @@ function numFirst(t){ const x = (t||"").match(/^(.*?)\s*[（(](\d+)\s*\/\s*(\d+)
 function cleanName(n){ return n.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").replace(/\s*\(\d+\)$/, "").trim(); }
 function guessTag(n){ if(/bbc|6.?minute|global.?news|learning.?english/i.test(n)) return "BBC"; if(/podcast/i.test(n)) return "ポッドキャスト"; return ""; }
 function mediaDuration(url){ return new Promise(res=>{ const a = new Audio(); a.preload = "metadata"; a.onloadedmetadata = ()=>res(a.duration||0); a.onerror = ()=>res(0); a.src = url; setTimeout(()=>res(0), 8000); }); }
-async function loadLib(){ metas = (await DB.all("meta")) || []; renderLib(); try{ renderStudy(); }catch(e){} sendLibToCar(); }
+async function loadLib(){ metas = (await DB.all("meta")) || []; renderLib(); try{ renderDrive(); }catch(e){} try{ renderStudy(); }catch(e){} sendLibToCar(); }
 // アプリ版：車の画面の再生バー（全体の長さと今の場所）
 let carPosT = 0;
 function carPos(force){
@@ -337,17 +341,38 @@ function renderLib(){
   const tags = [...new Set(metas.map(m=>m.tag).filter(Boolean))].sort();
   $("#tags").innerHTML = ['<span class="chip'+(tagFilter===""?" on":"")+'" data-t="">すべて</span>'].concat(tags.map(t=>'<span class="chip'+(tagFilter===t?" on":"")+'" data-t="'+esc(t)+'">'+esc(t)+'</span>')).join("");
   const q = $("#q").value.trim().toLowerCase();
-  const list = metas.filter(m=>(!tagFilter || m.tag===tagFilter) && (!q || (m.title+" "+(m.tag||"")+" "+m.name).toLowerCase().includes(q) || (m.script||[]).some(s=>(s.en||"").toLowerCase().includes(q))))
-                    .sort(libOrder);
+  const lvs = [...new Set(metas.map(m=>lvKey(m.level)).filter(Boolean))].sort(), lvSel = $("#libLevel"), lvNow = lvs.includes(S.libLevel) ? S.libLevel : "";
+  lvSel.innerHTML = '<option value="">すべてのレベル</option>' + lvs.map(v=>`<option value="${v}">${v}</option>`).join(""); lvSel.value = lvNow; $("#libSort").value = S.libSort || "";
+  $("#libSortRow").style.display = metas.some(m=>m.level || m.cat) ? "" : "none";
+  const list = metas.filter(m=>(!lvNow || lvKey(m.level)===lvNow) && (!tagFilter || m.tag===tagFilter) && (!q || (m.title+" "+(m.tag||"")+" "+m.name+" "+(m.speaker||"")+" "+(m.nation||"")+" "+(m.source||"")).toLowerCase().includes(q) || (m.script||[]).some(s=>(s.en||"").toLowerCase().includes(q))))
+                    .sort(libSortFn());
   if(!metas.length){ $("#list").innerHTML = '<p class="small">まだありません。「＋ 追加」から音声や動画のファイルを選んでください（何個でもまとめて選べます）。</p>'; return; }
   // 前回聞いたファイルを一番上に出す（検索・タグで絞っていないとき）
   const lastM = metas.filter(m=>m.openedAt).sort((a,b)=>b.openedAt-a.openedAt)[0];
-  const head = (lastM && !q && !tagFilter && editing!==lastM.id) ? '<div class="small" style="margin:2px 0 4px;font-weight:bold">▶ 前回の続き</div>' + libRow(lastM) + '<div class="small" style="margin:12px 0 4px;font-weight:bold">すべてのファイル</div>' : "";
-  $("#list").innerHTML = head + list.map(m=>{
+  const head = (lastM && !q && !tagFilter && !lvNow && !S.libSort && editing!==lastM.id) ? '<div class="small" style="margin:2px 0 4px;font-weight:bold">▶ 前回の続き</div>' + libRow(lastM) + '<div class="small" style="margin:12px 0 4px;font-weight:bold">すべてのファイル</div>' : "";
+  let grp = null; const grpOf = m=>S.libSort === "level" ? (m.level ? "レベル " + lvKey(m.level) : "レベルなし") : S.libSort === "cat" ? (m.cat || m.tag || "カテゴリーなし") : S.libSort === "nation" ? (m.nation || "国籍の記録なし") : "";
+  $("#list").innerHTML = head + list.map(m=>{ const g = grpOf(m), h = g !== "" && g !== grp ? '<div class="small" style="margin:12px 0 4px;font-weight:bold">' + esc(g) + '</div>' : ""; grp = g; return h + rowOf(m); }).join("") + '<datalist id="tagList">' + tags.map(t=>'<option value="'+esc(t)+'">').join("") + '<option value="BBC"><option value="ニュース"><option value="商談"><option value="ポッドキャスト"></datalist>';
+  function rowOf(m){
     if(editing===m.id) return `<div class="item"><div class="t"><label>名前</label><input id="eTitle" value="${esc(m.title)}"><label>タグ</label><input id="eTag" value="${esc(m.tag||"")}" placeholder="BBC、ニュース、商談 など" list="tagList"><label>元のファイルの場所（メモ）</label><input id="eWhere" value="${esc(m.where||"")}" placeholder="例：Googleドライブ／英語学習"></div>
       <div class="ops" style="display:flex;flex-direction:column;gap:4px"><button data-save="${m.id}">保存</button><button data-cancel="1">戻る</button></div></div>`;
     return libRow(m);
-  }).join("") + '<datalist id="tagList">' + tags.map(t=>'<option value="'+esc(t)+'">').join("") + '<option value="BBC"><option value="ニュース"><option value="商談"><option value="ポッドキャスト"></datalist>';
+  }
+}
+const lvKey = l=>(String(l||"").match(/[ABC][12]/) || [""])[0];
+function libSortFn(){
+  const c = (a,b)=>String(a).localeCompare(String(b), "ja"), lv = m=>lvKey(m.level) || "Z", ct = m=>m.cat || m.tag || "\uffff", nt = m=>m.nation || "\uffff";
+  if(S.libSort === "level") return (a,b)=>c(lv(a), lv(b)) || c(a.title, b.title);
+  if(S.libSort === "cat") return (a,b)=>c(ct(a), ct(b)) || c(lv(a), lv(b)) || c(a.title, b.title);
+  if(S.libSort === "nation") return (a,b)=>c(nt(a), nt(b)) || c(lv(a), lv(b)) || c(a.title, b.title);
+  return libOrder;
+}
+$("#libSort").onchange = ()=>{ S.libSort = $("#libSort").value; saveS(); renderLib(); };
+$("#libLevel").onchange = ()=>{ S.libLevel = $("#libLevel").value; saveS(); renderLib(); };
+// ドライブの教材に付ける説明：カテゴリー・話者・国籍・提供元・学習状況
+function infoLine(m){
+  if(!m.driveId) return "";
+  const heard = (ST.files && ST.files[m.id]) || 0, st = heard >= 30 || (m.lastPos||0) > 5 ? "学習中" : "未学習";
+  return '<div class="small" style="margin-top:2px">' + [["カテゴリー", (m.cat||"").replace(/^\d+_/, "")], ["話者", m.speaker], ["国籍", m.nation], ["提供元", m.source], ["学習状況", st]].filter(x=>x[1]).map(x=>x[0] + "：" + esc(x[1])).join("　") + '</div>';
 }
 // 並び順：分けたファイル（1/12〜12/12）と元のファイルは必ずひとまとまりで番号順。まとまり同士は最後に聞いた順
 function libOrder(a,b){
@@ -357,7 +382,7 @@ function libOrder(a,b){
 function libRow(m){
     const pct = m.duration ? Math.round((m.lastPos||0)/m.duration*100) : 0;
     return `<div class="item"><div class="t" data-open="${m.id}" style="cursor:pointer"><b>${/^video/.test(m.type)?"🎬 ":"🎧 "}${esc(numFirst(m.title))}</b>
-      <span class="pill">${fmt(m.duration)}</span>${m.tag?'<span class="pill">'+esc(m.tag)+'</span>':""}${m.script?'<span class="pill">📝 スクリプト</span>':""}${pct?'<span class="pill">'+pct+'%</span>':""}${(()=>{ try{ const t = ST.files[m.id]; return t >= 60 ? '<span class="pill">⏱ ' + fmtT(t) + '</span>' : ""; }catch(e){ return ""; } })()}<div class="small" style="margin-top:2px">元のファイル：${esc(m.name||"")}${m.where?"（"+esc(m.where)+"）":""}</div></div>
+      <span class="pill">${fmt(m.duration)}</span>${m.tag?'<span class="pill">'+esc(m.tag)+'</span>':""}${m.script?'<span class="pill">📝 '+m.script.length+'文</span>':""}${pct?'<span class="pill">'+pct+'%</span>':""}${(()=>{ try{ const t = ST.files[m.id]; return t >= 60 ? '<span class="pill">⏱ ' + fmtT(t) + '</span>' : ""; }catch(e){ return ""; } })()}${infoLine(m)}<div class="small" style="margin-top:2px">元のファイル：${esc(m.name||"")}${m.where?"（"+esc(m.where)+"）":""}</div></div>
       <div class="ops" style="display:flex;gap:4px">${(m.duration||0) > 20*60 || !m.duration ? (()=>{ const ps = metas.filter(x=>x.partOf === m.id); const n = Math.max(0, ...ps.map(x=>{ const r = numFirst(x.title).match(/^【\d+\/(\d+)】/); return r ? +r[1] : 0; })); return ps.length && ps.length < n ? `<button data-split="${m.id}" title="途中で止まった続きを分ける" style="color:#ffd54a">✂ 続き ${ps.length}/${n}</button>` : `<button data-split="${m.id}" title="15分ずつに分ける">✂</button>`; })() : ""}<button data-edit="${m.id}">✏️</button><button data-del="${m.id}">🗑</button></div></div>`;
 }
 $("#q").oninput = renderLib;
@@ -374,6 +399,7 @@ $("#list").onclick = async e=>{
   if(b.dataset.save){ const m = metas.find(x=>x.id===b.dataset.save); m.title = $("#eTitle").value.trim() || m.title; m.tag = $("#eTag").value.trim(); m.where = $("#eWhere").value.trim(); await DB.put("meta", m); editing = null; renderLib(); toast("保存しました"); return; }
   if(b.dataset.del){
     if(!b.dataset.sure){ b.dataset.sure = "1"; b.textContent = "本当に?"; setTimeout(()=>{ delete b.dataset.sure; b.textContent = "🗑"; }, 3000); return; }
+    const gone = metas.find(x=>x.id===b.dataset.del); if(gone && gone.driveId) LS.set("ll_drive_skip", [...new Set(LS.get("ll_drive_skip", []).concat(gone.driveId))]);   // 消した教材は自動で戻さない
     await DB.del("meta", b.dataset.del); await DB.del("blobs", b.dataset.del);
     if(cur && cur.id===b.dataset.del){ userPause(); au.removeAttribute("src"); cur = null; }
     await loadLib(); toast("削除しました");
@@ -485,6 +511,149 @@ async function splitItem(id){
     toast(`${made.length}つ${have.size ? "（続き）" : ""}を作って保存しました。それぞれ開いて「📝 スクリプト」を押してください（元のファイルは残っています）`, 6000);
     await loadLib();
   }catch(e){ try{ wl && wl.release(); }catch(_){} setProg(null, ""); console.warn(e); toast("分けられませんでした：" + (e.message||e), 6000); }
+}
+
+/* ---------- Googleドライブの教材を自動で取り込む ----------
+   ドライブの12のカテゴリーフォルダに音声を入れると、アプリを開いたときに見つけて取り込む（窓口は loop/gas のスクリプト）。
+   同じ教材は、ファイルID・中身のハッシュ・URL・名前と大きさで見分ける。すでにある教材は、進み具合を変えずに説明だけ足す */
+const drvCfg = ()=>{ const i = (S.drive||"").indexOf("|"); return i > 0 ? {url:S.drive.slice(0, i), k:S.drive.slice(i+1)} : null; };
+function parseDriveLink(t){
+  let x = (t||"").trim(); const h = x.match(/#drive=([^\s]+)/); if(h) try{ x = decodeURIComponent(h[1]); }catch(e){}
+  return /^https:\/\/script\.google\.com\/macros\/[^|\s]+\|[A-Za-z0-9]{20,}$/.test(x) ? x : "";
+}
+function parseName(name){
+  const base = name.replace(/\.[^.]+$/, ""), m = base.match(/^【(推定)?([ABC][12])】(.+)$/);
+  const a = (m ? m[3] : base).split("_").map(x=>x.trim()).filter(Boolean), lv = m ? (m[1]||"") + m[2] : "";
+  if(!m) return {title: cleanName(name), level:"", source:"", nation:""};
+  return {title: "【" + lv + "】" + a[0], level: lv, source: a[1]||"", nation: a.slice(2).join(" ")};
+}
+async function drvCall(o){
+  const c = drvCfg(); if(!c) throw new Error("まだつながっていません");
+  const r = await fetch(c.url, {method:"POST", headers:{"Content-Type":"text/plain"}, body:JSON.stringify(Object.assign({k:c.k}, o))});
+  if(!r.ok) throw new Error("HTTP " + r.status);
+  const j = await r.json(); if(j.error) throw new Error(j.error); return j;
+}
+async function drvGet(f){
+  const parts = []; let n = 1, type = "", md5 = "", size = 0;
+  for(let p=0; p<n; p++){ const j = await drvCall({a:"get", id:f.id, part:p}); if(p === 0){ n = j.parts; type = j.type; md5 = j.md5; size = j.size; }
+    const b = atob(j.data), u = new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i] = b.charCodeAt(i); parts.push(u); }
+  const blob = new File(parts, f.name, {type: /^audio\//.test(type) ? type : "audio/mpeg"});
+  if(blob.size !== size) throw new Error("途中で切れました");
+  return {blob, md5};
+}
+let drvBusy = false, drvT = 0, drvMsg = "";
+function renderDrive(){
+  const el = $("#drvBox"), on = !!drvCfg(), todo = metas.filter(m=>m.driveId && !(m.script && m.script.length)), min = todo.reduce((a,m)=>a + (m.duration||0), 0)/60, skip = LS.get("ll_drive_skip", []).length;
+  el.innerHTML = (on ? "" : '<p class="small">「00_アプリ接続リンク」のリンクを貼ると、ドライブの教材がここに入ります。</p><input id="drvLink" aria-label="接続リンク" placeholder="接続リンクを貼る">') +
+    (on ? '<div class="row" style="margin-top:8px"><button class="btn" id="drvNow" type="button">🔄 新しい教材を確認</button></div>' : "") +
+    (todo.length ? `<button class="btn pri" id="drvScr" type="button" style="width:100%;margin-top:8px">📝 ${todo.length}本のスクリプトと和訳をまとめて作る<br><span class="small" style="color:inherit">音声 約${Math.ceil(min)}分・約$${(min*0.006 + 0.01).toFixed(2)}。音声をOpenAIに送ります</span></button>` : "") +
+    (on ? `<label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="drvAuto" style="width:auto" ${S.driveAuto ? "checked" : ""}> 新しい教材は、スクリプトと和訳も自動で作る（OpenAIの料金がかかります）</label>` : "") +
+    (skip ? `<button class="btn" id="drvBack" type="button" style="width:100%;margin-top:6px">アプリで消した${skip}本をもう一度取り込む</button>` : "") + `<div class="small" id="drvStat" style="margin-top:6px">${esc(drvMsg)}</div>`;
+}
+function drvSay(t){ drvMsg = t; const e = $("#drvStat"); if(e) e.textContent = t; }
+async function setDrive(t){ const x = parseDriveLink(t); if(!x){ toast("接続リンクの形が違います。ファイルの中のリンクを全部コピーしてください", 4500); return false; } S.drive = x; saveS(); renderDrive(); await syncDrive(true); return true; }
+async function syncDrive(force){
+  if(!drvCfg() || drvBusy || (!force && Date.now() - drvT < 10*60*1000)) return;
+  drvBusy = true; drvT = Date.now(); let add = 0, same = 0; const bad = [];
+  try{
+    drvSay("ドライブを確認しています…");
+    const files = (await drvCall({a:"list"})).files || [], skip = new Set(LS.get("ll_drive_skip", []));
+    metas = (await DB.all("meta")) || [];
+    for(const [i, f] of files.entries()){
+      if(skip.has(f.id)) continue;
+      const p = parseName(f.name), extra = {title:p.title, tag:f.cat.replace(/^\d+_/, ""), cat:f.cat, level:p.level, source:p.source, nation:p.nation, speaker:f.speaker||"", srcUrl:f.url||"", ref:f.ref||"", where:"Googleドライブ／1 英語学習／リスニング教材／" + f.cat};
+      const attach = async (m, md5)=>{ // 進み具合・区切り・スクリプト・自分で付けた名前は変えない
+        let ch = false; const put = (k, v)=>{ if(v && !m[k]){ m[k] = v; ch = true; } };
+        put("driveId", f.id); put("hash", md5 || f.md5); ["tag","cat","level","source","nation","speaker","srcUrl","ref"].forEach(k=>put(k, extra[k]));
+        if(ch) await DB.put("meta", m); same++; };
+      const hit = metas.find(m=>m.driveId === f.id) || metas.find(m=>(f.md5 && m.hash === f.md5) || (f.url && m.srcUrl === f.url) || (m.name === f.name && m.size === f.size));
+      if(hit){ await attach(hit); continue; }
+      drvSay(`取り込んでいます… ${i+1}/${files.length}　${p.title}`);
+      try{
+        const {blob, md5} = await drvGet(f), dup = metas.find(m=>m.hash === md5);
+        if(dup){ await attach(dup, md5); continue; }
+        const u = URL.createObjectURL(blob), d = await mediaDuration(u); URL.revokeObjectURL(u);
+        if(!d) throw new Error("音声として再生できません");
+        const id = await importFiles([blob], Object.assign(extra, {driveId:f.id, hash:md5}));
+        if(!id) throw new Error("保存できませんでした"); add++;
+      }catch(e){ bad.push(p.title + "（" + (e.message||e) + "）"); }
+    }
+    drvSay(`ドライブの教材 ${files.length}本：新しく${add}本を取り込み` + (same ? `、${same}本は取り込み済み` : "") + (bad.length ? `。取り込めなかったもの：${bad.join("、")}` : ""));
+  }catch(e){ drvSay("ドライブを確認できませんでした：" + (e.message||e)); }
+  finally{ drvBusy = false; await loadLib(); }
+  if(add && S.driveAuto) await scriptAll();
+}
+async function scriptAll(){
+  if(!S.key){ toast("設定でOpenAI APIキーを入れてください"); tab("set"); return; }
+  if(busy || drvBusy) return; drvBusy = true; let ok = 0; const ng = [];
+  let wl = null; try{ wl = await navigator.wakeLock.request("screen"); }catch(e){}
+  try{
+    const todo = metas.filter(m=>m.driveId && !(m.script && m.script.length));
+    for(const [i, m] of todo.entries()){ drvSay(`スクリプトを作っています… ${i+1}/${todo.length}　${m.title}（画面は開いたままに）`); if(await makeScript(m)) ok++; else ng.push(m.title); }
+    drvSay(`${ok}本のスクリプトと和訳ができました` + (ng.length ? `。作れなかったもの：${ng.join("、")}` : ""));
+  }finally{ drvBusy = false; try{ wl && wl.release(); }catch(e){} await loadLib(); }
+}
+$("#drvBox").addEventListener("click", e=>{ const b = e.target.closest("button"); if(!b) return;
+  if(b.id === "drvNow") syncDrive(true); else if(b.id === "drvScr") scriptAll(); else if(b.id === "drvBack"){ LS.set("ll_drive_skip", []); syncDrive(true); } });
+$("#drvBox").addEventListener("change", e=>{ if(e.target.id === "drvLink") setDrive(e.target.value); else if(e.target.id === "drvAuto"){ S.driveAuto = e.target.checked; saveS(); } });
+addEventListener("load", ()=>setTimeout(()=>{ if(/^#drive=/.test(location.hash)){ const h = location.hash; history.replaceState(null, "", location.pathname); setDrive(h); } else syncDrive(); }, 1500));
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) syncDrive(); });
+
+/* ---------- 会話だけを聞く（解説入りの教材） ----------
+   音声は切らずに、会話の始まりと終わりの時刻（m.conv）だけを持つ。解説の部分は飛ばして再生する */
+const convOf = ()=>S.conv && cur && cur.conv && cur.conv.length ? cur.conv : null;
+const inConv = t=>{ const c = convOf(); return !c || c.some(r=>t >= r.s - 0.3 && t < r.e); };
+function convFromFlags(m){ const out = []; let r = null; (m.script||[]).forEach(x=>{ if(!x.cv){ r = null; return; } if(r) r.e = Math.max(r.e, x.e); else out.push(r = {s:x.s, e:x.e}); }); out.forEach(x=>{ x.e = Math.round((x.e + 0.3)*100)/100; }); m.conv = out; }
+async function findConv(m){
+  const sc = m.script || []; if(!sc.length) return false;
+  const r = await fetch("https://api.openai.com/v1/chat/completions", {method:"POST", headers:{Authorization:"Bearer "+S.key, "Content-Type":"application/json"}, body:JSON.stringify({model:"gpt-4.1-mini", temperature:0, response_format:{type:"json_object"},
+    messages:[{role:"system", content:'The numbered lines are a transcript of an English lesson podcast. A host explains things, and one or more role-play dialogues between characters are played. Find the line ranges that are the role-play dialogue itself (complete dialogue passages, including replays). Exclude the host\'s introduction, explanations, single phrases quoted for explanation, and practice drills. Return JSON {"ranges":[[first,last],...]} with 1-based inclusive line numbers, or {"ranges":[]} if there is none.'}, {role:"user", content:sc.map((x,i)=>(i+1) + ": " + x.en).join("\n")}]})});
+  if(!r.ok) throw new Error("会話の判定 " + r.status);
+  const o = JSON.parse((await r.json()).choices[0].message.content), rs = (o.ranges||[]).filter(a=>Array.isArray(a) && a[0] >= 1 && a[1] >= a[0] && a[1] <= sc.length);
+  sc.forEach((x,i)=>{ if(rs.some(a=>i+1 >= a[0] && i+1 <= a[1])) x.cv = 1; else delete x.cv; });
+  convFromFlags(m); return m.conv.length > 0;
+}
+const isLesson = m=>!!m && /business ?english ?pod/i.test((m.source||"") + " " + (m.name||""));
+function showConv(){
+  const b = $("#bConv"), f = $("#bConvFix"), has = cur && cur.conv && cur.conv.length, can = cur && cur.script && cur.script.length && (has || isLesson(cur));
+  b.style.display = can ? "" : "none"; f.style.display = can && S.conv && curK >= 0 ? "" : "none"; if(!can) return;
+  b.classList.toggle("on", !!(has && S.conv));
+  b.textContent = !has ? "🎭 会話の部分を探す（AI）" : S.conv ? `🎭 会話だけを再生中（${cur.conv.length}か所・${fmtT0(cur.conv.reduce((a,r)=>a + r.e - r.s, 0))}）→ 解説も聞く` : "🎧 解説も含めて再生中 → 会話だけを聞く";
+  if(curK >= 0 && cur.script[curK]) f.textContent = cur.script[curK].cv ? "この文は解説だった（会話から外す）" : "この文も会話に入れる";
+}
+const fmtT0 = s=>Math.floor(s/60) + ":" + String(Math.round(s%60)).padStart(2, "0");
+$("#bConv").onclick = async ()=>{
+  if(!cur) return; const m = cur;
+  if(!(m.conv && m.conv.length)){ if(!S.key){ toast("設定でOpenAI APIキーを入れてください"); return; }
+    toast("会話の部分を探しています…", 6000); try{ const ok = await findConv(m); await DB.put("meta", m); if(!ok){ toast("会話の部分が見つかりませんでした"); return; } S.conv = true; }catch(e){ toast("探せませんでした：" + (e.message||e)); return; } }
+  else S.conv = !S.conv;
+  saveS(); loopR = null; loopCount = 0; showConv(); toast(S.conv ? "会話の部分だけを再生します" : "解説も含めて再生します"); update();
+};
+$("#bConvFix").onclick = ()=>{ if(!cur || curK < 0) return; const x = cur.script[curK]; if(x.cv) delete x.cv; else x.cv = 1; convFromFlags(cur); saveMeta(); loopR = null; showConv(); };
+// 解説の部分にいたら、次の会話の頭へ飛ぶ。最後まで聞いたら止まる（通しリピートのときは最初の会話へ）
+function convSkip(t){
+  const c = convOf(); if(!c || au.paused || waiting) return false;
+  if(loopOn && loopR && inConv((loopR[0] + loopR[1])/2)) return false;
+  if(inConv(t)) return false;
+  loopR = null; loopCount = 0; const nx = c.find(r=>r.s > t) || (S.all || loopOn ? c[0] : null);
+  if(nx) au.currentTime = Math.max(0, nx.s - 0.1); else userPause();
+  return true;
+}
+
+/* 公式スクリプトがあるときは、聞き取った文と1語ずつ突き合わせて、つづりや聞き間違いを直す（時刻はそのまま） */
+function fixByRef(sc, ref){
+  const nw = w=>w.toLowerCase().replace(/[^a-z0-9]/g, ""), R = (ref||"").split(/\s+/).filter(w=>nw(w)), T = [];
+  sc.forEach((x,k)=>x.en.split(/\s+/).forEach(w=>{ if(nw(w)) T.push([nw(w), k]); }));
+  const n = T.length, m = R.length; if(!n || !m || n*m > 4e6) return 0;
+  const rn = R.map(nw), W = m+1, L = new Uint16Array((n+1)*W);
+  for(let i=n-1;i>=0;i--) for(let j=m-1;j>=0;j--) L[i*W+j] = T[i][0] === rn[j] ? L[(i+1)*W+j+1] + 1 : Math.max(L[(i+1)*W+j], L[i*W+j+1]);
+  if(L[0] < Math.max(n, m)*0.6) return 0;   // 別の文章らしいときは使わない
+  const own = new Array(m).fill(-1), hit = sc.map(()=>0), tot = sc.map(()=>0); T.forEach(t=>tot[t[1]]++);
+  for(let i=0,j=0;i<n && j<m;){ if(T[i][0] === rn[j]){ own[j] = T[i][1]; hit[T[i][1]]++; i++; j++; } else if(L[(i+1)*W+j] >= L[i*W+j+1]) i++; else j++; }
+  for(let j=0;j<m;j++) if(own[j] < 0){ const p = j ? own[j-1] : -1; let q = j; while(q < m && own[q] < 0) q++; const nx = q < m ? own[q] : p; own[j] = p < 0 ? nx : (/[.?!]["')]*$/.test(R[j-1]) ? nx : p); }
+  let c = 0;
+  sc.forEach((x,k)=>{ if(hit[k] < tot[k]*0.5) return; const t = R.filter((_,j)=>own[j] === k).join(" "); if(t && t !== x.en){ x.en = t; c++; } });
+  return c;
 }
 
 /* ---------- ポッドキャスト（BBC Global News Podcast） ---------- */
@@ -614,7 +783,7 @@ async function openItem(id){
   au.onloadedmetadata = ()=>{ if(!cur.duration || Math.abs(cur.duration-au.duration)>1) cur.duration = au.duration; au.currentTime = Math.min(cur.lastPos||0, Math.max(0, au.duration-1)); draw(); };
   $("#title").textContent = (/^video/.test(m.type)?"🎬 ":"🎧 ") + numFirst(m.title);
   loopOn = S.loop !== false && !S.all; loopR = null; $("#bLoop").classList.toggle("on", loopOn); $("#bAll").classList.toggle("on", !!S.all); peaks = m.peaks || null;
-  renderScript(); tab("play"); setMedia(); DB.put("meta", m);
+  curK = -1; renderScript(); tab("play"); setMedia(); showConv(); DB.put("meta", m);
   setEnv(m.env);
   if(!m.markers.length && m.script && m.script.length){ m.markers = m.script.map(x=>x.s).filter(x=>x>0.3); saveMeta(); toast("スクリプトの文ごとに区切りを付けました"); }
   if(!peaks || !m.env) buildPeaks(blob).catch(()=>{});
@@ -989,6 +1158,7 @@ $("#bBack").onclick = ()=>seek(au.currentTime-5); $("#bFwd").onclick = ()=>seek(
 $("#bBackS").onclick = ()=>seek(au.currentTime-0.5); $("#bFwdS").onclick = ()=>seek(au.currentTime+0.5);
 function gotoSeg(d, strict){ if(!cur) return; const i = segIndex(au.currentTime); const [s] = segRange(i); let j = i + d;
   if(d<0 && !strict && au.currentTime - s > 1.5) j = i;   // 区切りの途中なら、まずその頭へ
+  if(convOf()){ const N = segs().length-1, mid = k=>{ const [a,b] = segRange(k); return (a+b)/2; }; const st = d < 0 ? -1 : 1; let k = j; while(k >= 0 && k < N && !inConv(mid(k))) k += st; if(k < 0 || k >= N) return; j = k; }
   seek(loopRangeFor(j)[0]); if(au.paused) au.play().catch(()=>{}); }
 $("#bPrev").onclick = ()=>gotoSeg(-1); $("#bNext").onclick = ()=>gotoSeg(+1);
 // 題名の横の小さなボタン（スクロールしても上に残る）
@@ -1109,6 +1279,7 @@ function followScript(el){
 }
 async function update(){
   if(!cur) return;
+  if(convSkip(au.currentTime)) return;
   const t = au.currentTime, d = cur.duration || au.duration || 0;
   $("#tCur").textContent = fmt(t); $("#tDur").textContent = fmt(d);
   const i = segIndex(t), [s, e] = segRange(i), n = segs().length-1;
@@ -1130,7 +1301,7 @@ async function update(){
     if(k >= 0 && t > sc[k].e + 0.6) k = -1;   // 文と文のすき間（音楽・広告の切れ目など）では何も出さない
     if(k !== lastScrIdx){
       lastScrIdx = k;
-      setNowEn(k>=0 ? sc[k].en : ""); curK = k; showNowJa();
+      setNowEn(k>=0 ? sc[k].en : ""); curK = k; showNowJa(); showConv();
       document.querySelectorAll(".sl.cur").forEach(x=>x.classList.remove("cur"));
       const el = document.querySelector('.sl[data-i="'+k+'"]'); if(el){ el.classList.add("cur"); followScript(el); }
     }
@@ -1229,11 +1400,11 @@ function wavChunk(pcm, rate, st, en){
 
 /* ---------- AIでスクリプト ---------- */
 function setProg(p, txt){ $("#prog").style.display = p===null ? "none" : "block"; $("#prog>div").style.width = (p||0)+"%"; if(txt!==undefined) $("#scrStat").textContent = txt; }
-async function transcribeChunk(blob, lang){
+async function transcribeChunk(blob, lang, hint){
   for(let attempt=0; attempt<2; attempt++){
     for(const model of ["whisper-1", "gpt-transcribe"]){
       const fd = new FormData(); fd.append("file", blob, "a.wav"); fd.append("model", model);
-      fd.append("response_format", "verbose_json"); if(lang) fd.append("language", lang);
+      fd.append("response_format", "verbose_json"); if(lang) fd.append("language", lang); if(hint) fd.append("prompt", hint);
       fd.append("timestamp_granularities[]", "word"); fd.append("timestamp_granularities[]", "segment");
       try{
         const r = await fetch("https://api.openai.com/v1/audio/transcriptions", {method:"POST", headers:{Authorization:"Bearer "+S.key}, body:fd});
@@ -1319,7 +1490,7 @@ async function splitLongByAudio(sc, data, rate, max, onStep){
 }
 /* 長い文（最長の秒数より長いもの）を、文の途中の「息つぎ（単語と単語のすき間が大きいところ）」で分ける。
    コンマの後ろ、and / but / because などの前も切りやすいところとして少し優先する。短すぎるかけら（1.5秒未満）は作らない */
-function splitLong(sc, words, max){
+function splitLong(sc, words, max, env){
   const nw = w=>(w||"").toLowerCase().replace(/[^a-z0-9]/g, "");
   const CONJ = /^(and|but|so|because|which|that|who|when|where|if|or|while|although|though|then|after|before|since|until|as)$/;
   const out = [];
@@ -1432,19 +1603,19 @@ async function translate(sc, onBatch){
   }
 }
 let busy = false;
-async function makeScript(){
-  if(!cur){ toast("先にファイルを選んでください"); return; }
+async function makeScript(target){
+  if(!cur && !target){ toast("先にファイルを選んでください"); return; }
   if(busy) return;
-  if(cur.script && cur.script.length){
+  if(!target && cur.script && cur.script.length){
     if(!confirmTwice($("#bScr"), "作り直す?（区切りも作り直します）")) return;
   }
   if(!S.key){ toast("設定でOpenAI APIキーを入れてください"); tab("set"); return; }
-  busy = true; const me = cur;
+  busy = true; let done1 = false; const me = target || cur, hint = me.ref ? me.ref.slice(0, 850) : "";
   try{
     setProg(2, "音声を取り出しています…");
     const blob = await DB.get("blobs", me.id);
     const {data, rate} = await decode16k(blob);
-    if(!me.peaks){ peaks = peaksFrom(data, 4000); me.peaks = peaks; }
+    if(!me.peaks){ me.peaks = peaksFrom(data, 4000); if(cur===me) peaks = me.peaks; }
     if(!me.env){ me.env = envFrom(data, rate); if(cur===me) setEnv(me.env); }
     const pts = splitPoints(data, rate), jobs = [];
     for(let i=0;i<pts.length-1;i++) jobs.push([pts[i], pts[i+1]]);
@@ -1454,7 +1625,7 @@ async function makeScript(){
       while(next < jobs.length){
         const k = next++, [st, en] = jobs[k];
         const wav = wavChunk(data, rate, st, en);
-        let r = await transcribeChunk(wav);
+        let r = await transcribeChunk(wav, me.ref ? "en" : "", hint);
         // 英語以外と判定された部分（広告など）は英語でも聞き直し、よく聞き取れた方を使う
         if(r.language && !/^(english|en)$/i.test(r.language)){
           try{ const r2 = await transcribeChunk(wav, "en"); if(chunkScore(r2) > chunkScore(r) - 0.05) r = r2; }catch(e){}
@@ -1478,20 +1649,24 @@ async function makeScript(){
     all.sort((a,b)=>a.start-b.start);
     allW.sort((a,b)=>a.start-b.start);
     const maxSeg = S.maxSeg || 6;
-    let sc = splitLong(splitSentences(all), allW, maxSeg);
+    let sc = splitLong(splitSentences(all), allW, maxSeg, me.env);
     logEv("スクリプト：単語の時刻 " + (allW.length ? allW.length + "語" : "なし"));
     if(sc.some(x=>x.e - x.s > maxSeg + 0.5)){ setProg(88, "長い文を息つぎで分けています…"); sc = await splitLongByAudio(sc, data, rate, maxSeg); }
+    if(!sc.length) throw new Error("英語が聞き取れませんでした");
+    if(me.ref) logEv("公式スクリプトで直した文：" + fixByRef(sc, me.ref));
     await translate(sc);
     me.jaVer = 2;
     me.script = sc; me.scrVer = 3;
     // スクリプトを作ったら、区切りも文の頭に合わせて作り直す（前の区切りがずれていても直る）
     me.markers = smartMarks(sc); me.silSplit = true; me.markVer = 3; if(cur===me){ loopR = null; }
-    await DB.put("meta", me);
-    if(cur===me){ renderScript(); draw(); }
+    me.conv = null; if(isLesson(me)){ try{ setProg(98, "会話の部分を探しています…"); await findConv(me); }catch(e){ console.warn(e); } }
+    await DB.put("meta", me); done1 = true;
+    if(cur===me){ renderScript(); draw(); showConv(); }
     setProg(null, sc.length + "文");
     toast("スクリプトができました。文ごとに区切りも付けました", 3500);
   }catch(e){ console.warn(e); setProg(null, ""); toast("作れませんでした：" + (e.message||e) + ((me.duration||0) > 20*60 ? "　長いファイルは、ライブラリの ✂ で15分ずつに分けてから作ってください" : ""), 7000); }
   finally{ busy = false; loadLib(); }
+  return done1;
 }
 // 字幕ファイル（YouTubeなどの .srt / .vtt）からスクリプトを作る。音声を聞き取らないので、長い動画でもすぐ・無料（和訳だけAI）
 function parseSubs(t){
