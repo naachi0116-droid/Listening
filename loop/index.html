@@ -1294,18 +1294,17 @@ async function splitLongByAudio(sc, data, rate, max, onStep){
     for(let p=a; p+fr<=b; p+=fr){ let s = 0; for(let i=p;i<p+fr;i+=2){ const v = data[i]; s += v*v; } e.push(s); } return e; };
   for(const x of sc){
     if(x.e - x.s <= max + 0.5){ out.push(x); continue; }
-    const cuts = [];
-    const pick = (st, en)=>{
-      if(en - st <= max + 0.3) return;
-      const e = energy(st, en), lo = Math.ceil(1.5*20), hi = e.length - Math.ceil(1.5*20); if(hi <= lo) return;
-      const srt = e.slice().sort((a,b)=>a-b), med = srt[Math.floor(srt.length/2)] || 1, mustCut = en - st > max * 1.7;
-      let best = 1e30, bk = -1;
-      for(let k=lo;k<hi;k++){ let v = 0; for(let j=-2;j<=2;j++) v += e[k+j] || 0;
-        if(!mustCut && v/5 > med * 0.15) continue;   // 声が途切れていない（息つぎではない）ところでは切らない
-        v *= 1 + Math.abs(k - e.length/2) / e.length * 0.8; if(v < best){ best = v; bk = k; } }
-      if(bk < 0) return; const t = st + bk/20 + 0.025; cuts.push(t); pick(st, t); pick(t, en);
-    };
-    pick(x.s, x.e); cuts.sort((a,b)=>a-b);
+    // 息つぎ（音がはっきり小さくなるところ）を探し、6秒までの最後の息つぎ、なければ6秒を過ぎて最初の息つぎで切る
+    const e = energy(x.s, x.e), srt = e.slice().sort((a,b)=>a-b), med = srt[Math.floor(srt.length/2)] || 1;
+    const quiet = e.map((_, k)=>{ let v = 0; for(let j=-2;j<=2;j++) v += e[k+j] || 0; return v/5 <= med * 0.15; });
+    const pauses = []; for(let k=0;k<quiet.length;){ if(!quiet[k]){ k++; continue; } let j = k; while(j < quiet.length && quiet[j]) j++; pauses.push(x.s + (k + j)/2/20); k = j; }
+    const cuts = []; let t0 = x.s;
+    while(x.e - t0 > max + 0.3){
+      const ok = pauses.filter(p=>p - t0 >= 1.5 && x.e - p >= 1.5);
+      const bef = ok.filter(p=>p - t0 <= max), aft = ok.filter(p=>p - t0 > max);
+      const p = bef.length ? bef[bef.length-1] : (aft.length ? aft[0] : null);
+      if(p === null) break; cuts.push(p); t0 = p;
+    }
     if(!cuts.length){ out.push(x); continue; }
     const bounds = [x.s, ...cuts, x.e];
     for(let i=0;i<bounds.length-1;i++){
@@ -1340,24 +1339,24 @@ function splitLong(sc, words, max){
     const tS = i=>i === 0 ? x.s : ws[idx[i]].start, tE = i=>i === toks.length-1 ? x.e : ws[idx[i]].end;
     // 切る時刻は、選んだ単語の境目の前後1秒で「いちばん音が小さいところ」に合わせる（見積もりの単語位置がずれていても、息つぎで切れる）
     const snap = t=>{ if(!env) return t; let best = 1e9, bt = t; for(let k=Math.floor((t-1)*20); k<=Math.ceil((t+1)*20); k++){ const v = env[k]; if(v !== undefined && v < best - 1){ best = v; bt = k/20; } } return bt; };
+    // 切り方：6秒（上限）までの間にある最後の息つぎで切る。6秒までに息つぎがなければ、6秒を過ぎて最初の息つぎで切る。
+    // 文の中に息つぎがまったくなければ、切らずに1つのまま。息つぎ＝単語と単語のすき間が0.12秒以上
     const cut = (i0, i1, st, en)=>{
-      const emit = ()=>out.push({s: Math.round(st*100)/100, e: Math.round(en*100)/100, en: toks.slice(i0, i1+1).join(" ")});
-      if(en - st <= max + 0.3 || i1 - i0 < 2) return emit();
-      // 本当の息つぎ（0.12秒以上のすき間）があるところだけで切る。息つぎがなければ、上限の1.7倍までは切らずにそのまま
-      const mustCut = en - st > max * 1.7;
-      let best = -1e9, bk = -1;
-      for(let k=i0+1; k<=i1; k++){
-        const a = tE(k-1), b = tS(k); if(a - st < 1.5 || en - b < 1.5) continue;
-        if(!mustCut && b - a < 0.12) continue;
-        let sc2 = Math.max(0, b - a) * 4;                       // 息つぎ（すき間）が大きいほど良い
-        if(/[,;:]$/.test(toks[k-1])) sc2 += 0.6;                  // コンマの後ろ
-        if(CONJ.test(nw(toks[k]))) sc2 += 0.3;                    // and / but などの前
-        sc2 -= Math.abs((a + b)/2 - (st + en)/2) / (en - st) * 0.4; // できれば真ん中あたり
-        if(sc2 > best){ best = sc2; bk = k; }
+      const emit = (a, b, t0, t1)=>out.push({s: Math.round(t0*100)/100, e: Math.round(t1*100)/100, en: toks.slice(a, b+1).join(" ")});
+      let a = i0, t0 = st;
+      while(true){
+        if(en - t0 <= max + 0.3){ emit(a, i1, t0, en); return; }
+        let before = -1, after = -1;
+        for(let k=a+1; k<=i1; k++){
+          const g0 = tE(k-1), g1 = tS(k); if(g1 - g0 < 0.12) continue;
+          if(g0 - t0 < 1.5 || en - g1 < 1.5) continue;
+          if(g0 - t0 <= max) before = k; else { after = k; break; }
+        }
+        const k = before >= 0 ? before : after;
+        if(k < 0){ emit(a, i1, t0, en); return; }
+        const tb = snap((tE(k-1) + tS(k)) / 2);
+        emit(a, k-1, t0, tb); a = k; t0 = tb;
       }
-      if(bk < 0) return emit();
-      let tb = snap((tE(bk-1) + tS(bk)) / 2); tb = Math.min(en - 1, Math.max(st + 1, tb));
-      cut(i0, bk-1, st, tb); cut(bk, i1, tb, en);
     };
     const n0 = out.length;
     cut(0, toks.length-1, x.s, x.e);
