@@ -40,6 +40,7 @@ class LoopService : MediaBrowserService() {
             @android.webkit.JavascriptInterface fun setState(playing: Boolean) { ui.post { instance?.setPlaying(playing) } }
             @android.webkit.JavascriptInterface fun setLibrary(json: String) { ui.post { instance?.setLibrary(json) } }
             @android.webkit.JavascriptInterface fun ready() { ui.post { instance?.onWebReady() } }
+            @android.webkit.JavascriptInterface fun audioNormal() { ui.post { instance?.audioNormal() } }
             @android.webkit.JavascriptInterface fun setPos(pos: Double, dur: Double, rate: Double, playing: Boolean) { ui.post { instance?.setPos(pos, dur, rate, playing) } }
             @android.webkit.JavascriptInterface fun version(): String = "3"
         }
@@ -151,6 +152,15 @@ class LoopService : MediaBrowserService() {
         ui.removeCallbacks(giveUp); ui.postDelayed(giveUp, 25000)
     }
     private val giveUp = Runnable { if (!webReady) { pending.clear(); pushState() } }
+    /** 音の出口を「音楽」に戻す（AI会話でマイクを使ったあと、通話用のままになっていることがあるため） */
+    fun audioNormal() {
+        try { val am = getSystemService(android.media.AudioManager::class.java)
+            if (am.mode != android.media.AudioManager.MODE_NORMAL) am.mode = android.media.AudioManager.MODE_NORMAL
+            if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice()
+            @Suppress("DEPRECATION") if (am.isBluetoothScoOn) { am.stopBluetoothSco(); am.isBluetoothScoOn = false }
+        } catch (e: Exception) { }
+    }
+
     fun onWebReady() {
         webReady = true
         ui.removeCallbacks(giveUp)

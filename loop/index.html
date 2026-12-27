@@ -613,7 +613,7 @@ async function openItem(id){
   if(cur) saveMeta();
   loopR = null; cur = m; m.openedAt = Date.now(); m.markers = (m.markers||[]).sort((a,b)=>a-b);
   if(url) URL.revokeObjectURL(url); url = URL.createObjectURL(blob);
-  au.src = url; au.playbackRate = S.rate; au.preservesPitch = true;
+  au.src = url; au.defaultPlaybackRate = S.rate; au.playbackRate = S.rate; au.preservesPitch = true;
   au.onloadedmetadata = ()=>{ if(!cur.duration || Math.abs(cur.duration-au.duration)>1) cur.duration = au.duration; au.currentTime = Math.min(cur.lastPos||0, Math.max(0, au.duration-1)); draw(); };
   $("#title").textContent = (/^video/.test(m.type)?"🎬 ":"🎧 ") + numFirst(m.title);
   loopOn = S.loop !== false && !S.all; loopR = null; $("#bLoop").classList.toggle("on", loopOn); $("#bAll").classList.toggle("on", !!S.all); peaks = m.peaks || null;
@@ -644,13 +644,17 @@ async function fillJa(m){
   finally{ fillingJa = false; }
 }
 function saveMeta(){ if(!cur) return; cur.lastPos = au.currentTime||0; DB.put("meta", cur).catch(()=>{}); }
-function setRate(r){ S.rate = Math.min(2, Math.max(0.2, Math.round(r*100)/100)); au.playbackRate = S.rate; au.preservesPitch = true; $("#bRate").textContent = S.rate.toFixed(2)+"x"; saveS(); }
+function setRate(r){ S.rate = Math.min(2, Math.max(0.2, Math.round(r*100)/100)); au.defaultPlaybackRate = S.rate; au.playbackRate = S.rate; au.preservesPitch = true; $("#bRate").textContent = S.rate.toFixed(2)+"x"; saveS(); }
 $("#bRate").onclick = ()=>setRate(1); $("#bSlow").onclick = ()=>setRate(S.rate-0.1); $("#bFast").onclick = ()=>setRate(S.rate+0.1);
 function togglePlay(){ if(!cur) return; if(au.paused){ au.play().catch(()=>{}); } else userPause(); }
 // 自分で止めたとき以外の一時停止（音声認識を始め直したときにスマホが勝手に止める）は、すぐ再生に戻す
 let userPaused = true, lastRecT = 0;
 function userPause(){ userPaused = true; au.pause(); }
-au.addEventListener("play", ()=>{ userPaused = false; });
+au.addEventListener("play", ()=>{ userPaused = false;
+  // アプリ版：音の出口を「音楽」に戻す（AI会話のあとに「通話」のままだと、音がこもったり遅く聞こえたりする）
+  try{ if(window.LoopNative && typeof LoopNative.audioNormal === "function") LoopNative.audioNormal(); }catch(e){}
+  // 速さがずれていないかを記録（設定と実際の値）
+  if(Math.abs((au.playbackRate||1) - S.rate) > 0.01){ logEv("速さのずれを直しました：" + au.playbackRate + " → " + S.rate); au.playbackRate = S.rate; } });
 $("#podBtn").onclick = ()=>loadPod(0);
 $("#podBtn1").onclick = ()=>loadPod(1);
 addEventListener("offline", ()=>toast("📴 オフラインです。再生・区切り・保存済みのスクリプトと和訳は使えます（スクリプト作り・解説・単語の意味は通信が必要です）", 6000));
