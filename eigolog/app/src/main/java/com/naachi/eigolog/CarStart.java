@@ -39,7 +39,7 @@ final class CarStart {
             // 画面が消えていれば点け、送信と音声ボタンを押し終わるまで消えないようにする
             c.getSystemService(PowerManager.class).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "eigolog:car").acquire(100_000);
             if (!WatchService.running) WatchService.start(c, no);
-            g.startActivity(new Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(Correct.GPT).putExtra(Intent.EXTRA_TEXT, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            g.startActivity(new Intent(Intent.ACTION_SEND).setIdentifier("" + System.nanoTime()).setType("text/plain").setPackage(Correct.GPT).putExtra(Intent.EXTRA_TEXT, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle());
             GptHelper.arm(); Store.log(c, "車のボタンから ChatGPT を開きました（" + no + "番から）");
             new Handler(Looper.getMainLooper()).postDelayed(() -> {

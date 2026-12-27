@@ -223,7 +223,7 @@ public class MainActivity extends Activity {
     /** 共有で渡す。クリップボードにも入れておき、共有できない場合は貼り付けてもらう */
     private void share(String text) {
         clip(text);
-        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(GPT).putExtra(Intent.EXTRA_TEXT, text);
+        Intent i = new Intent(Intent.ACTION_SEND).setIdentifier("" + System.nanoTime()).setType("text/plain").setPackage(GPT).putExtra(Intent.EXTRA_TEXT, text);
         try { startActivity(i); Store.log(this, "ChatGPT に共有" + (GptHelper.arm() ? "（自動送信あり）" : "")); }
         catch (Exception e) {
             Store.log(this, "共有不可。貼り付けが必要: " + e.getClass().getSimpleName());

@@ -33,7 +33,7 @@ final class Correct {
         if (l.isEmpty()) return "録音がまだありません";
         Uri u = Uri.parse(l.get(0)[1]);
         c.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("英語学習", PROMPT));
-        Intent i = new Intent(Intent.ACTION_SEND).setType("audio/wav").setPackage(GPT).putExtra(Intent.EXTRA_STREAM, u).putExtra(Intent.EXTRA_TEXT, PROMPT)
+        Intent i = new Intent(Intent.ACTION_SEND).setIdentifier("" + System.nanoTime()).setType("audio/wav").setPackage(GPT).putExtra(Intent.EXTRA_STREAM, u).putExtra(Intent.EXTRA_TEXT, PROMPT)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
         i.setClipData(ClipData.newRawUri("speech", u));
         try {
