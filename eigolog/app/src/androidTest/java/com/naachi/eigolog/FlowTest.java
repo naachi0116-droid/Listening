@@ -94,9 +94,9 @@ public class FlowTest {
         c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
         assertNotNull("計測中の案内", d.wait(Until.findObject(By.textContains("学習時間を計測中")), 10000));
         assertNotNull("開始番号を表示", d.findObject(By.text("7")));
-        assertNotNull("添削ボタン", d.findObject(By.textContains("ChatGPTで添削")));
         tap(".*学習を終了する.*");
         until("画面のボタンで終了", 10000, () -> !WatchService.running);
+        assertTrue("添削ボタン", new UiScrollable(new UiSelector().scrollable(true)).scrollTextIntoView("ChatGPTで添削（最新の録音）"));
         System.out.println(Store.p(c).getString("log", ""));
     }
 }
