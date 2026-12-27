@@ -545,6 +545,7 @@ let drvBusy = false, drvT = 0, drvMsg = "";
 function renderDrive(){
   const el = $("#drvBox"), on = !!drvCfg(), todo = metas.filter(m=>m.driveId && !(m.script && m.script.length)), min = todo.reduce((a,m)=>a + (m.duration||0), 0)/60, skip = LS.get("ll_drive_skip", []).length;
   el.innerHTML = (on ? "" : '<p class="small">「00_アプリ接続リンク」のリンクを貼ると、ドライブの教材がここに入ります。</p><input id="drvLink" aria-label="接続リンク" placeholder="接続リンクを貼る">') +
+    '<label class="btn" style="display:block;text-align:center;margin-top:8px">📥 教材セット（zip）を読み込む<input id="drvPack" type="file" accept=".zip,application/zip" style="display:none"></label>' +
     (on ? '<div class="row" style="margin-top:8px"><button class="btn" id="drvNow" type="button">🔄 新しい教材を確認</button></div>' : "") +
     (todo.length ? `<button class="btn pri" id="drvScr" type="button" style="width:100%;margin-top:8px">📝 ${todo.length}本のスクリプトと和訳をまとめて作る<br><span class="small" style="color:inherit">音声 約${Math.ceil(min)}分・約$${(min*0.006 + 0.01).toFixed(2)}。音声をOpenAIに送ります</span></button>` : "") +
     (on ? `<label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="drvAuto" style="width:auto" ${S.driveAuto ? "checked" : ""}> 新しい教材は、スクリプトと和訳も自動で作る（OpenAIの料金がかかります）</label>` : "") +
@@ -595,7 +596,7 @@ async function scriptAll(){
 }
 $("#drvBox").addEventListener("click", e=>{ const b = e.target.closest("button"); if(!b) return;
   if(b.id === "drvNow") syncDrive(true); else if(b.id === "drvScr") scriptAll(); else if(b.id === "drvBack"){ LS.set("ll_drive_skip", []); syncDrive(true); } });
-$("#drvBox").addEventListener("change", e=>{ if(e.target.id === "drvLink") setDrive(e.target.value); else if(e.target.id === "drvAuto"){ S.driveAuto = e.target.checked; saveS(); } });
+$("#drvBox").addEventListener("change", e=>{ if(e.target.id === "drvLink") setDrive(e.target.value); else if(e.target.id === "drvPack"){ const f = e.target.files[0]; if(f){ drvSay("教材セットを読み込んでいます…"); importBackup(f).then(()=>drvSay($("#bkMsg").textContent)); } } else if(e.target.id === "drvAuto"){ S.driveAuto = e.target.checked; saveS(); } });
 addEventListener("load", ()=>setTimeout(()=>{ if(/^#drive=/.test(location.hash)){ const h = location.hash; history.replaceState(null, "", location.pathname); setDrive(h); } else syncDrive(); }, 1500));
 document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) syncDrive(); });
 
@@ -2257,16 +2258,20 @@ $("#bExpAll").onclick = async ()=>{
 };
 $("#bExpLite").onclick = ()=>shareOrSave(new Blob([JSON.stringify(backupData())], {type:"application/json"}), "loop-listening-" + stamp() + ".json");
 $("#bImp").onchange = async e=>{
-  const f = e.target.files[0]; e.target.value = ""; if(!f) return;
+  const f = e.target.files[0]; e.target.value = ""; if(f) await importBackup(f);
+};
+async function importBackup(f){
   $("#bkMsg").textContent = "読み込んでいます…";
   try{
     let data, files = {};
     if(/\.json$/i.test(f.name) || f.type==="application/json") data = JSON.parse(await f.text());
     else { files = await readZip(f); data = JSON.parse(await files["backup.json"].text()); }
     if(data.app !== "loop-listening") throw new Error("このアプリのバックアップではありません");
-    const have = await DB.all("meta") || [], pend = LS.get("ll_pending", {}); let nAudio = 0, nMerge = 0, nPend = 0;
+    const have = await DB.all("meta") || [], pend = LS.get("ll_pending", {}); let nAudio = 0, nMerge = 0, nPend = 0, nSame = 0;
     for(const m of data.metas || []){
       const b = files["audio/" + m.id];
+      // 教材セット：もう入っている教材は、進み具合・スクリプトを変えないように飛ばす
+      if(m.pack && have.some(x=>x.id===m.id || (x.driveId && x.driveId===m.driveId) || (x.hash && x.hash===m.hash) || (x.name===m.name && x.size===m.size))){ nSame++; continue; }
       if(b){ const blob = new Blob([b], {type:m.type||""}); await DB.put("blobs", blob, m.id); await DB.put("meta", m); nAudio++; continue; }
       const same = have.find(x=>x.name===m.name && x.size===m.size);
       if(same){ const keep = {id:same.id}; Object.assign(same, m, keep); await DB.put("meta", same); nMerge++; }
@@ -2276,9 +2281,9 @@ $("#bImp").onchange = async e=>{
     if(data.qa && data.qa.length){ const ids = new Set(QA.all().map(x=>x.at)); QA.save(QA.all().concat(data.qa.filter(x=>!ids.has(x.at))).sort((a,b)=>b.at-a.at)); renderQA(); }
     if(data.settings){ const k = S.key; Object.assign(S, data.settings, {key:k}); saveS(); loadSetUI(); }
     await loadLib();
-    $("#bkMsg").textContent = `読み込みました：音声 ${nAudio} 件` + (nMerge ? `、区切り等を戻したもの ${nMerge} 件` : "") + (nPend ? `、あとで音声を取り込むと戻るもの ${nPend} 件` : "");
+    $("#bkMsg").textContent = `読み込みました：音声 ${nAudio} 件` + (nMerge ? `、区切り等を戻したもの ${nMerge} 件` : "") + (nPend ? `、あとで音声を取り込むと戻るもの ${nPend} 件` : "") + (nSame ? `、もう入っていたもの ${nSame} 件` : "");
   }catch(err){ $("#bkMsg").textContent = "読み込めませんでした：" + err.message; }
-};
+}
 
 async function showQuota(){ try{ const e = await navigator.storage.estimate(); $("#quota").textContent = `使用中 ${Math.round(e.usage/1e6)}MB ／ 使える目安 ${Math.round(e.quota/1e6)}MB`; }catch(e){ $("#quota").textContent = "不明"; } }
 document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="hidden") saveMeta(); });
