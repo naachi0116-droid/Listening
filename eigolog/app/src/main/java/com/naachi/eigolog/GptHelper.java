@@ -20,7 +20,7 @@ public class GptHelper extends AccessibilityService {
     static final Pattern VOICE = Pattern.compile("(?i)(voice|音声|ボイス)");
     static final Pattern NOT_VOICE = Pattern.compile("(?i)(dictat|input|typing|message|read|settings?|音声入力|入力|ディクテ|メッセージ|読み上げ|設定|終了|end|stop|close|mute)");
     private static final String MARK = "【データここまで】";
-    private static volatile long until = 0; private static volatile int step = 0;
+    private static volatile long until = 0; private static volatile int step = 0; private static volatile boolean fix = false;
     private static GptHelper me;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable look = new Runnable() { @Override public void run() { if (System.currentTimeMillis() < until) { scan(); h.postDelayed(this, 700); } else if (step > 0) giveUp(); } };
@@ -38,9 +38,13 @@ public class GptHelper extends AccessibilityService {
         List<AccessibilityNodeInfo> l = new ArrayList<>(); g.all(r, l, 0);
         for (AccessibilityNodeInfo n : l) { String d = s(n.getContentDescription()); if (d.length() < 40 && END.matcher(d).find() && g.click(n)) { Store.log(g, "音声会話を閉じました（" + d + "）"); return; } }
     }
-    static boolean arm() {
+    /** 裏からでも画面を開けるのは、許可されたこのサービスだけ */
+    static Context context() { return me; }
+    static boolean arm() { return arm(false); }
+    /** @param speech 録音の添削なら true。録音の受け渡しと返事に時間がかかるので長めに待つ */
+    static boolean arm(boolean speech) {
         if (me == null) return false;
-        until = System.currentTimeMillis() + 90_000; step = 1; me.h.removeCallbacks(me.look); me.h.postDelayed(me.look, 1200); return true;
+        fix = speech; until = System.currentTimeMillis() + (speech ? 240_000 : 90_000); step = 1; me.h.removeCallbacks(me.look); me.h.postDelayed(me.look, 1200); return true;
     }
     @Override protected void onServiceConnected() { me = this; }
     @Override public void onAccessibilityEvent(AccessibilityEvent e) { }
@@ -68,7 +72,7 @@ public class GptHelper extends AccessibilityService {
                 if (click(n)) { step = 2; Store.log(this, "送信ボタンを押しました"); return; }
         } else if (step == 2) {
             boolean ok = false;
-            for (AccessibilityNodeInfo n : l) { String t = s(n.getText()); if (!n.isEditable() && t.startsWith("準備できました") && t.length() < 20) ok = true; }
+            for (AccessibilityNodeInfo n : l) { String t = s(n.getText()); if (!n.isEditable() && (fix ? t.contains(Correct.DONE) : t.startsWith("準備できました") && t.length() < 20)) ok = true; }
             if (!ok) return;
             for (AccessibilityNodeInfo n : l) {
                 String d = s(n.getContentDescription());

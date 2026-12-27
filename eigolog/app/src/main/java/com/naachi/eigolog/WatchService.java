@@ -88,7 +88,11 @@ public class WatchService extends Service {
             CarService.refresh();
             if (Speech.state != Speech.State.IDLE) { show("スピーチ: " + Speech.message); return; }
             sp = null; SyncJob.schedule(this); // 録音をドライブへ
-            getSystemService(NotificationManager.class).notify(3, new Notification.Builder(this, "done").setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("英語スピーチ").setContentText(Speech.message).build());
+            getSystemService(NotificationManager.class).notify(3, new Notification.Builder(this, "done").setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("英語スピーチ").setContentText(Speech.message)
+                .setContentIntent(PendingIntent.getActivity(this, 4, new Intent(this, MainActivity.class).setAction("fix"), PendingIntent.FLAG_IMMUTABLE))
+                .addAction(new Notification.Action.Builder(null, "ChatGPTで添削", PendingIntent.getActivity(this, 4, new Intent(this, MainActivity.class).setAction("fix"), PendingIntent.FLAG_IMMUTABLE)).build()).build());
+            // アプリの画面が前にないとき（車のボタンなど）は、自動送信の許可があればそのまま添削へ
+            if (Speech.message.startsWith("保存しました") && !MainActivity.visible && GptHelper.context() != null) Correct.afterSave(GptHelper.context());
             if (t == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); } else show(Store.active(this) == null ? "音声会話の開始を待っています" : "計測中");
         });
         sp.begin(); CarService.refresh();

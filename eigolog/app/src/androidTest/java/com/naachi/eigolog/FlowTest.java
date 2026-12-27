@@ -88,9 +88,13 @@ public class FlowTest {
         assertEquals(had + 1, Speech.list(c).size()); assertNotNull("録音も同じ回の学習として計測", Store.active(c)); assertEquals(0, Speech.dir(c).list().length);
         android.media.MediaPlayer mp = new android.media.MediaPlayer(); mp.setDataSource(c, android.net.Uri.parse(Speech.list(c).get(0)[1])); mp.prepare();
         assertTrue("長さ " + mp.getDuration(), mp.getDuration() > 4500 && mp.getDuration() < 9000); mp.release(); System.out.println("OK 保存した録音を再生できる");
+        until("録音を自動でChatGPTに渡す", 20000, () -> Store.p(c).getString("log", "").contains("録音を ChatGPT に渡しました"));
+        until("録音の読み込みを待って送信", 30000, () -> Store.p(c).getString("log", "").split("送信ボタンを押しました", -1).length == 3);
+        until("添削のあと音声会話を始める", 30000, () -> Store.p(c).getString("log", "").split("音声会話のボタンを押しました", -1).length == 3);
         c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
         assertNotNull("計測中の案内", d.wait(Until.findObject(By.textContains("学習時間を計測中")), 10000));
         assertNotNull("開始番号を表示", d.findObject(By.text("7")));
+        assertNotNull("添削ボタン", d.findObject(By.textContains("ChatGPTで添削")));
         tap(".*学習を終了する.*");
         until("画面のボタンで終了", 10000, () -> !WatchService.running);
         System.out.println(Store.p(c).getString("log", ""));

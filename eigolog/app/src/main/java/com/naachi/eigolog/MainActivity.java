@@ -31,14 +31,14 @@ public class MainActivity extends Activity {
     private LinearLayout set;
     private Button go, first, end;
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
-    private Button rec, back; private TextView recInfo; private LinearLayout speeches; private android.media.MediaPlayer player; private boolean wasRec;
+    private Button rec, back; private TextView recInfo; private LinearLayout speeches; private android.media.MediaPlayer player; private boolean wasRec; static volatile boolean visible = false;
     private final Runnable recUi = this::showRec;
     private void showRec() {
         ui.removeCallbacks(recUi); boolean busy = Speech.state != Speech.State.IDLE;
         long s = Speech.startedAt > 0 ? (System.currentTimeMillis() - Speech.startedAt) / 1000 : 0;
         rec.setText(busy ? "■ 録音を終了" : "● 1分間スピーチを録音");
         recInfo.setText(Speech.state == Speech.State.RECORDING ? "録音中 " + s / 60 + ":" + String.format("%02d", s % 60) + (s >= 60 ? "　1分たちました" : "") : Speech.message);
-        if (busy) back.setVisibility(View.GONE); else if (wasRec) { back.setVisibility(View.VISIBLE); if (speeches.getVisibility() == View.VISIBLE) listSpeeches(); refreshLog(); }
+        if (busy) back.setVisibility(View.GONE); else if (wasRec) { back.setVisibility(View.VISIBLE); if (speeches.getVisibility() == View.VISIBLE) listSpeeches(); refreshLog(); if (front && Speech.message.startsWith("保存しました")) Correct.afterSave(this); }
         wasRec = busy; if (busy && front) ui.postDelayed(recUi, 500);
     }
     private void quiet() { if (player != null) { player.release(); player = null; } }
@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
         });
         rec.setMinHeight(180); recInfo = text(v, "", 16);
         back = button(v, "ChatGPTに戻る", () -> { Intent o = getPackageManager().getLaunchIntentForPackage(GPT); if (o != null) startActivity(o); }); back.setVisibility(View.GONE);
+        button(v, "ChatGPTで添削（最新の録音）", () -> recInfo.setText(Correct.send(this))).setMinHeight(150);
         button(v, "録音を聞く", () -> { boolean open = speeches.getVisibility() == View.GONE; speeches.setVisibility(open ? View.VISIBLE : View.GONE); if (open) listSpeeches(); });
         speeches = new LinearLayout(this); speeches.setOrientation(LinearLayout.VERTICAL); speeches.setVisibility(View.GONE); v.addView(speeches);
         endNo = field(v, "前回、最後に完了した番号", "", true);
@@ -84,6 +85,8 @@ public class MainActivity extends Activity {
         button(set, "計測だけ始める（問題は送らない）", () -> watch(num(start, 0)));
         CheckBox auto = new CheckBox(this); auto.setText("アプリを開いたら声で操作を始める"); auto.setChecked(Store.p(this).getBoolean("voice", true));
         auto.setOnCheckedChangeListener((x, on) -> Store.p(this).edit().putBoolean("voice", on).commit()); set.addView(auto);
+        CheckBox fix = new CheckBox(this); fix.setText("スピーチを録音したら、そのままChatGPTで添削"); fix.setChecked(Correct.auto(this));
+        fix.setOnCheckedChangeListener((x, on) -> Store.p(this).edit().putBoolean("autofix", on).commit()); set.addView(fix);
         button(set, "ChatGPTの自動送信を許可する（設定を開く）", () -> startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         count = field(set, "1回に渡す問題数", "" + Store.p(this).getInt("count", 30), true);
         url = field(set, "Apps Script の URL", Store.p(this).getString("url", ""), false);
@@ -105,6 +108,7 @@ public class MainActivity extends Activity {
     private void opened(Intent i) {
         Uri u = Intent.ACTION_VIEW.equals(i.getAction()) ? i.getData() : Intent.ACTION_SEND.equals(i.getAction()) ? (Uri) i.getParcelableExtra(Intent.EXTRA_STREAM) : null;
         if (u != null) { read(u); return; }
+        if ("fix".equals(i.getAction())) { setIntent(new Intent(this, MainActivity.class)); recInfo.setText(Correct.send(this)); return; }
         talk = Intent.ACTION_MAIN.equals(i.getAction()) && Store.p(this).getBoolean("voice", true);
     }
     /** 計測中かどうかで、画面の案内とボタンを切り替える。画面を開いている間は2秒ごとに更新する */
@@ -121,7 +125,7 @@ public class MainActivity extends Activity {
             if (front) ui.postDelayed(watchUi, 2000);
         } else if (was) { load(); refreshLog(); }
     }
-    @Override protected void onPause() { front = false; quiet(); ui.removeCallbacks(recUi); ui.removeCallbacks(watchUi); hush(); super.onPause(); }
+    @Override protected void onPause() { front = false; visible = false; quiet(); ui.removeCallbacks(recUi); ui.removeCallbacks(watchUi); hush(); super.onPause(); }
     private void hush() { if (voice != null) { voice.close(); voice = null; } }
 
     private void talkNow() {
@@ -182,7 +186,7 @@ public class MainActivity extends Activity {
         } catch (Exception e) { Toast.makeText(this, "読み込めません：" + e.getMessage(), Toast.LENGTH_LONG).show(); }
     }
     @Override protected void onResume() {
-        super.onResume(); front = true; recover(); new Thread(() -> Speech.recover(getApplicationContext())).start(); refreshLog(); showRec();
+        super.onResume(); front = true; visible = true; recover(); new Thread(() -> Speech.recover(getApplicationContext())).start(); refreshLog(); showRec();
         showState(); if (WatchService.running) return;
         load(); if (!Store.online(this)) talkNow(); // シート連携時は、番号の取得が済んでから話す
     }

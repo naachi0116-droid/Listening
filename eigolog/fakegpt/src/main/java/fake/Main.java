@@ -8,7 +8,13 @@ public class Main extends Activity {
         Button dict = new Button(this); dict.setContentDescription("音声入力"); v.addView(dict); dict.setOnClickListener(x -> { throw new RuntimeException("違うボタン"); });
         Button send = new Button(this); send.setContentDescription("送信"); v.addView(send);
         Button voice = new Button(this); voice.setContentDescription("音声モードを開始"); v.addView(voice);
-        send.setOnClickListener(x -> { e.setText(""); new Handler().postDelayed(() -> { TextView t = new TextView(this); t.setText("準備できました。"); v.addView(t); }, 2500); });
+        android.net.Uri u = getIntent().getParcelableExtra("android.intent.extra.STREAM"); long[] size = {0};
+        if (u != null) { // 録音を受け取った場合：読み込みが終わるまで送信できない
+            send.setEnabled(false); new Handler().postDelayed(() -> send.setEnabled(true), 4000);
+            try (java.io.InputStream in = getContentResolver().openInputStream(u)) { byte[] h = new byte[4]; in.read(h); if (new String(h).equals("RIFF")) size[0] = in.available(); } catch (Exception x) { throw new RuntimeException(x); }
+        }
+        String reply = u == null ? "準備できました。" : size[0] > 100000 ? "文字起こし…\n【添削おわり】" : "音声を確認できません";
+        send.setOnClickListener(x -> { e.setText(""); new Handler().postDelayed(() -> { TextView t = new TextView(this); t.setText(reply); v.addView(t); }, 2500); });
         voice.setOnClickListener(x -> { rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000, 16, 2, 6400); rec.startRecording(); });
     }
     @Override protected void onDestroy() { if (rec != null) rec.release(); super.onDestroy(); }
