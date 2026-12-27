@@ -1681,10 +1681,16 @@ async function talkAI(){
   const T = talk = {pc:null, ms:null, out:null, idle:0, ending:false, wasPlaying, t0:Date.now()};
   talkHint("🤖 AIにつないでいます…"); logEv("AI会話：開始");
   const inst = "あなたは日本人の英語学習者（40代男性、オランダ在住）のための英語の先生です。相手は運転中に英語の音声を聞いていて、声だけでやり取りしています。" +
-    "答えは日本語で、短く（2〜4文）、話し言葉で。画面は見られないので、記号や箇条書きは使わない。英語の例を言うときは英語の部分をはっきりゆっくり発音する。" +
+    "答えは日本語で、話し言葉で。まず結論を一言、そのあと必要なら理由や例を少し足す（長くても30秒くらい）。文法・語のニュアンス・ネイティブの言い方など、聞かれたことには正確に、深く答える。画面は見られないので、記号や箇条書きは使わない。英語の例を言うときは英語の部分をはっきりゆっくり発音する。" +
     "相手が「わかった」「ありがとう」「もういい」「戻って」「再生して」「終わり」などと言って会話を終えたいときは、ひとこと短く返してから end_session を呼ぶ。\n\n" +
     "今聞いている文：" + (c.en || "（なし）") + "\nその和訳：" + (ja || "（なし）") + "\n前の文：" + (c.before || "（なし）") + "\n次の文：" + (c.after || "（なし）") +
     "\n\n質問はふつう、今聞いている文についてです。";
+  // まず ChatGPT の音声会話と同じ GPT-Live で試す。使えなければ（キーの権限など）従来の gpt-realtime に切り替える
+  if(S.talkEngine !== "realtime"){
+    try{ await startLive(T, inst); return; }
+    catch(e){ if(talk !== T) return; if(e.name === "NotAllowedError" || e.name === "SecurityError" || e.name === "NotReadableError"){ return talkFail(e); }
+      logEv("AI会話：GPT-Live が使えません（" + (e.message || e) + "）→ gpt-realtime で続けます"); cleanTalkConn(T); }
+  }
   try{
     const sess = {type:"realtime", model:"gpt-realtime", instructions: inst,
       audio:{output:{voice:"marin"}, input:{turn_detection:{type:"semantic_vad"}}},
@@ -1714,7 +1720,50 @@ async function talkAI(){
     const r2 = await fetch("https://api.openai.com/v1/realtime/calls", {method:"POST", body: offer.sdp, headers:{"Authorization":"Bearer " + j1.value, "Content-Type":"application/sdp"}});
     if(!r2.ok) throw new Error("接続できません（HTTP " + r2.status + "）");
     await pc.setRemoteDescription({type:"answer", sdp: await r2.text()});
-  }catch(e){
+  }catch(e){ talkFail(e); }
+}
+function cleanTalkConn(T){
+  try{ T.ms && T.ms.getTracks().forEach(t=>t.stop()); }catch(e){}
+  try{ T.pc && T.pc.close(); }catch(e){}
+  try{ if(T.out){ T.out.pause(); T.out.srcObject = null; } }catch(e){}
+  T.ms = null; T.pc = null;
+}
+/* GPT-Live（ChatGPT の音声会話と同じモデル）：POST /v1/live/sessions に SDP のオファーを送ってつなぐ。
+   終わりの合図は、相手の言葉の文字起こし（session.input_transcript.delta）に「わかった」「戻って」などが出たら */
+async function startLive(T, inst){
+  const pc = T.pc = new RTCPeerConnection();
+  const out = T.out = talkOut;
+  pc.ontrack = e=>{ out.srcObject = e.streams[0]; out.play().catch(err=>{ console.warn(err); talkHint("🔇 AIの声を出せませんでした。画面を一度タップしてからもう一度試してください"); }); };
+  T.ms = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
+  if(talk !== T){ cleanTalkConn(T); return; }
+  pc.addTrack(T.ms.getTracks()[0], T.ms);
+  const dc = pc.createDataChannel("oai-events");
+  const bump = ()=>{ clearTimeout(T.idle); T.idle = setTimeout(()=>{ if(talk === T) endTalk(); }, 40000); };
+  let heard = "";
+  dc.onopen = ()=>{ bump(); };
+  dc.onmessage = e=>{ let m; try{ m = JSON.parse(e.data); }catch(_){ return; }
+    if(m.type === "session.started"){ talkHint("🤖 AIと会話中（GPT-Live）：どうぞ話してください（終わるときは「わかった」）"); logEv("AI会話：GPT-Live でつながりました"); bump(); }
+    if(m.type === "session.output_audio.delta" || m.type === "session.output_transcript.delta") bump();
+    if(m.type === "session.input_transcript.delta"){ bump(); heard += (m.delta || m.text || "");
+      if(!T.ending && /(わかった|分かった|わかりました|もういい|戻って|もどって|再生して|終わり|おわり|ありがとう)/.test(heard.slice(-40))){
+        T.ending = true; logEv("AI会話：終わりの合図「" + heard.slice(-20) + "」"); setTimeout(()=>{ if(talk === T) endTalk(); }, 3500); } }
+    if(m.type === "error") console.warn("live", m);
+  };
+  const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
+  // ICE の候補が出そろうまで少し待つ（最長2秒）
+  await new Promise(r=>{ if(pc.iceGatheringState === "complete") return r(); const t = setTimeout(r, 2000); pc.addEventListener("icegatheringstatechange", ()=>{ if(pc.iceGatheringState === "complete"){ clearTimeout(t); r(); } }); });
+  if(talk !== T){ cleanTalkConn(T); return; }
+  const body = {session: {model: "gpt-live-1.2", instructions: inst, audio: {output: {voice: "marin"}}, speech_eagerness: "medium"},
+    transport: {type: "webrtc", sdp: pc.localDescription.sdp}};
+  const r = await fetch("https://api.openai.com/v1/live/sessions", {method: "POST", headers: {"Authorization": "Bearer " + S.key, "Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok || !j.transport || !j.transport.sdp) throw new Error((j.error && j.error.message) || ("HTTP " + r.status));
+  if(talk !== T){ cleanTalkConn(T); return; }
+  await pc.setRemoteDescription({type: "answer", sdp: j.transport.sdp});
+  talkHint("🤖 GPT-Live につないでいます…");
+}
+function talkFail(e){
+  {
     console.warn(e); let msg = e.message || String(e);
     if(e.name === "NotAllowedError" || e.name === "SecurityError") msg = document.hidden ? "画面が消えている（アプリが裏にある）とマイクを使えません" : "マイクを使えませんでした（" + e.name + "）";
     else if(e.name === "NotReadableError") msg = "マイクがほかのアプリで使われています";
