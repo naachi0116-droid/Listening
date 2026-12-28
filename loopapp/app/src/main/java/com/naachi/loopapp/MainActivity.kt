@@ -38,6 +38,7 @@ class MainActivity : Activity() {
         (web.parent as? android.view.ViewGroup)?.removeView(web)
         setContentView(web)
         web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): android.webkit.WebResourceResponse? = LoopService.proxy(r)
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                 val u = r.url
                 if (u.host == "naachi0116-droid.github.io") return false

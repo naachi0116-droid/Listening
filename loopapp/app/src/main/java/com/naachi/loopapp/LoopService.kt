@@ -42,7 +42,40 @@ class LoopService : MediaBrowserService() {
             @android.webkit.JavascriptInterface fun ready() { ui.post { instance?.onWebReady() } }
             @android.webkit.JavascriptInterface fun audioNormal() { ui.post { instance?.audioNormal() } }
             @android.webkit.JavascriptInterface fun setPos(pos: Double, dur: Double, rate: Double, playing: Boolean) { ui.post { instance?.setPos(pos, dur, rate, playing) } }
-            @android.webkit.JavascriptInterface fun version(): String = "3"
+            @android.webkit.JavascriptInterface fun version(): String = "4"
+            /** ポッドキャストの一覧・音声を、ブラウザの制限（CORS）なしで取りに行ける */
+            @android.webkit.JavascriptInterface fun proxyOk(): Boolean = true
+        }
+
+        /** https://loopproxy.local/p?u=<元のURL> を、アプリが代わりに取りに行って返す */
+        fun proxy(r: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? {
+            if (r.url.host != "loopproxy.local") return null
+            val cors = mapOf("Access-Control-Allow-Origin" to "*", "Access-Control-Allow-Headers" to "*")
+            if (r.method == "OPTIONS") return android.webkit.WebResourceResponse("text/plain", null, 204, "No Content", cors, java.io.ByteArrayInputStream(ByteArray(0)))
+            return try {
+                var target = r.url.getQueryParameter("u") ?: throw Exception("no url")
+                var c: java.net.HttpURLConnection
+                var n = 0
+                while (true) {
+                    c = java.net.URL(target).openConnection() as java.net.HttpURLConnection
+                    c.instanceFollowRedirects = false
+                    c.connectTimeout = 20000; c.readTimeout = 60000
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) LoopListening/1.0")
+                    val code = c.responseCode
+                    if (code in 300..399 && n < 8) {
+                        val loc = c.getHeaderField("Location") ?: break
+                        target = java.net.URL(java.net.URL(target), loc).toString(); c.disconnect(); n++; continue
+                    }
+                    break
+                }
+                val code = c.responseCode
+                val type = (c.contentType ?: "application/octet-stream").substringBefore(";").trim()
+                val h = HashMap(cors); c.contentLengthLong.takeIf { it > 0 }?.let { h["Content-Length"] = it.toString() }
+                val body = if (code >= 400) (c.errorStream ?: java.io.ByteArrayInputStream(ByteArray(0))) else c.inputStream
+                android.webkit.WebResourceResponse(type, null, code, if (code >= 400) "Error" else "OK", h, body)
+            } catch (e: Exception) {
+                android.webkit.WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", cors, java.io.ByteArrayInputStream((e.message ?: "error").toByteArray()))
+            }
         }
 
         @android.annotation.SuppressLint("SetJavaScriptEnabled")
@@ -55,6 +88,9 @@ class LoopService : MediaBrowserService() {
                 mediaPlaybackRequiresUserGesture = false; allowFileAccess = true
             }
             w.addJavascriptInterface(Bridge(), "LoopNative")
+            w.webViewClient = object : android.webkit.WebViewClient() {
+                override fun shouldInterceptRequest(v: android.webkit.WebView, r: android.webkit.WebResourceRequest) = proxy(r)
+            }
             webReady = false
             w.loadUrl(URL)
             web = w

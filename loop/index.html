@@ -79,8 +79,8 @@
 <!-- ===== ライブラリ ===== -->
 <section id="lib" class="on">
   <div class="card"><div id="studyCard"></div><button class="btn" id="repBtn" type="button" style="width:100%;margin-top:10px">📋 期間を選んで一覧表を出す（SNS・動画用）</button><div id="repBox" style="display:none"></div><button class="btn pri" id="ytBtn" type="button" style="width:100%;margin-top:8px">🎬 YouTube用「今週の記録」画像を作る</button><div id="ytBox" style="display:none"></div></div>
-  <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>📻 ポッドキャスト</b></div>
-    <div style="display:flex;gap:6px;margin-top:8px"><button class="btn" id="podBtn1" type="button" style="flex:1">🌱 6 Minute English<br><span class="small">B1〜B2・ゆっくり</span></button><button class="btn" id="podBtn" type="button" style="flex:1">📰 Global News<br><span class="small">B2〜C1・ニュース</span></button></div><div id="podList"></div></div>
+  <div class="card"><details id="podDet"><summary style="cursor:pointer;font-weight:700">📻 ポッドキャスト（10番組から選んで取り込む）</summary>
+    <p class="small" style="margin:4px 0 6px">番組を押すと最新回の一覧が出ます。「⬇ 取り込む」で、そのままライブラリに入ります。上ほど易しい順です。</p><div id="podShows"></div></details></div>
   <div class="card"><b>📁 Googleドライブの教材</b><div id="drvBox"></div></div>
   <div class="card">
     <div class="row">
@@ -661,22 +661,55 @@ function fixByRef(sc, ref){
 
 /* ---------- ポッドキャスト（BBC Global News Podcast） ---------- */
 // 一覧（RSS）はアプリの中で読める。音声は取り込めればそのまま、だめならダウンロードしてから「＋追加」
-const PODS = [{name:"BBC Global News Podcast", rss:"https://podcasts.files.bbci.co.uk/p02nq0gn.rss", page:"https://podcasts.apple.com/nl/podcast/global-news-podcast/id135067274", tag:"BBC"},
-  {name:"6 Minute English", rss:"https://podcasts.files.bbci.co.uk/p02pc9tn.rss", page:"https://podcasts.apple.com/podcast/id262026947", tag:"6 Minute"}];
-let podCur = 0;
+const PODS = [
+  {name:"6 Minute English", by:"BBC", lv:"B1〜B2", icon:"🌱", tag:"6 Minute", rss:"https://podcasts.files.bbci.co.uk/p02pc9tn.rss", page:"https://podcasts.apple.com/podcast/id262026947",
+   desc:"1回6分。司会の2人が身近な話題について話しながら、キーワードを6つ紹介します。ゆっくりめのイギリス英語で、最初の1本にちょうどいい番組です。"},
+  {name:"The English We Speak", by:"BBC", lv:"B1", icon:"💬", tag:"BBC", q:"The English We Speak BBC", m:/english we speak/i,
+   desc:"1回3〜4分。今どきの口語表現やイディオムを1つ取り上げて、短い会話で使い方を見せます。すき間時間に1本聞けます。"},
+  {name:"VOA Learning English", by:"アメリカ国営放送", lv:"A2〜B1", icon:"🇺🇸", tag:"VOA", q:"VOA Learning English Podcast", m:/voa learning english/i,
+   desc:"使う単語を絞ったニュースを、ゆっくり読み上げます。初見テスト（区切りなし）の入門に向いています。予算削減の影響で、更新が止まっていることがあります。"},
+  {name:"Plain English", by:"個人", lv:"B1〜B2", icon:"📘", tag:"ポッドキャスト", q:"Plain English podcast", m:/^plain english/i,
+   desc:"ニュースや話題の出来事を、わかりやすい英語で少しゆっくり話します。アメリカ英語。時事の単語に慣れられます。"},
+  {name:"Business English Pod", by:"個人", lv:"B1〜B2", icon:"💼", tag:"仕事", q:"Business English Pod", m:/business english pod/i,
+   desc:"会議・交渉・電話・プレゼンなど、仕事の場面の会話を聞いて、使われた言い回しを解説します。仕事の英語に直接役立ちます。"},
+  {name:"All Ears English", by:"個人", lv:"B2", icon:"👂", tag:"ポッドキャスト", q:"All Ears English Podcast", m:/all ears english/i,
+   desc:"アメリカ人の先生たちが会話しながら、日常や仕事で使える言い回しを紹介します。テンポが良く、ほぼ普通の速さです。"},
+  {name:"Real English Conversations", by:"個人", lv:"B2", icon:"🗣", tag:"ポッドキャスト", q:"Real English Conversations", m:/real english conversations/i,
+   desc:"2人の先生の、台本の少ない自然な会話です。言いよどみや言い直しも入るので、本物の会話に近い英語に慣れられます。"},
+  {name:"Culips", by:"個人", lv:"B2", icon:"🍁", tag:"ポッドキャスト", q:"Culips English Podcast", m:/culips/i,
+   desc:"カナダ人の先生たちの会話です。くだけた言い回しやスラングが多く、ネイティブ同士の雑談に近い英語です。"},
+  {name:"Luke's English Podcast", by:"個人", lv:"B2〜C1", icon:"🎙", tag:"ポッドキャスト", q:"Luke's English Podcast", m:/luke.?s english podcast/i,
+   desc:"イギリス人の英語の先生が一人で話す、雑談風の長い番組です（30分〜1時間以上）。取り込んだら「15分ずつに分ける」を使ってください。"},
+  {name:"Global News Podcast", by:"BBC", lv:"C1", icon:"📰", tag:"BBC", rss:"https://podcasts.files.bbci.co.uk/p02nq0gn.rss", page:"https://podcasts.apple.com/nl/podcast/global-news-podcast/id135067274",
+   desc:"ふつうの速さのニュースです。世界各地の記者や話し手が出てくるので、なまりのある英語に慣れられます。最終目標の番組です。"}];
+// アプリ版は、アプリが代わりに取りに行く（ブラウザの制限で読めない番組もあるため）
+function viaProxy(){ try{ return !!(window.LoopNative && LoopNative.proxyOk && LoopNative.proxyOk()); }catch(e){ return false; } }
+function netGet(u){ return fetch(viaProxy() ? "https://loopproxy.local/p?u=" + encodeURIComponent(u) : u, {cache:"no-store"}); }
+async function feedOf(p){
+  if(p.rss) return p.rss;
+  const F = LS.get("ll_podfeeds", {}); if(F[p.name]){ p.page = p.page || F[p.name + "|page"]; return F[p.name]; }
+  const j = await (await netGet("https://itunes.apple.com/search?media=podcast&entity=podcast&limit=10&term=" + encodeURIComponent(p.q))).json();
+  const hit = (j.results||[]).find(x=>x.feedUrl && p.m.test(x.collectionName||""));
+  if(!hit) throw new Error("番組が見つかりませんでした");
+  F[p.name] = hit.feedUrl; F[p.name + "|page"] = hit.collectionViewUrl || ""; LS.set("ll_podfeeds", F); p.page = hit.collectionViewUrl; return hit.feedUrl;
+}
+function renderPodShows(){
+  $("#podShows").innerHTML = PODS.map((p,i)=>`<div class="item" style="display:block"><div data-show="${i}" style="cursor:pointer"><b>${p.icon} ${esc(p.name)}</b> <span class="pill">${esc(p.lv)}</span> <span class="pill">${esc(p.by)}</span><div class="small" style="margin-top:4px;line-height:1.5">${esc(p.desc)}</div><div style="margin-top:6px"><button class="btn" type="button" style="padding:6px 12px">${podCur === i ? "🔄 一覧を読み直す" : "📋 最新回の一覧"}</button></div></div>${podCur === i ? '<div id="podList"></div>' : ""}</div>`).join("");
+}
+let podCur = -1;
 async function loadPod(i){
-  podCur = i; const p = PODS[i], box = $("#podList"); box.innerHTML = '<p class="small">' + esc(p.name) + ' を読み込んでいます…</p>';
+  podCur = i; renderPodShows(); const p = PODS[i], box = $("#podList"); box.innerHTML = '<p class="small">' + esc(p.name) + ' を読み込んでいます…</p>';
   try{
-    const x = new DOMParser().parseFromString(await (await fetch(p.rss, {cache:"no-store"})).text(), "text/xml");
+    const x = new DOMParser().parseFromString(await (await netGet(await feedOf(p))).text(), "text/xml");
     const have = new Set(metas.map(m=>m.podGuid).filter(Boolean));
-    const eps = [...x.querySelectorAll("item")].slice(0, 12).map(it=>({
+    const eps = [...x.querySelectorAll("item")].slice(0, 20).map(it=>({
       title: it.querySelector("title")?.textContent || "", guid: it.querySelector("guid")?.textContent || "",
       date: new Date(it.querySelector("pubDate")?.textContent || ""), url: it.querySelector("enclosure")?.getAttribute("url") || "",
       dur: it.getElementsByTagName("itunes:duration")[0]?.textContent || ""}));
     POD_EPS = eps.map(e=>Object.assign(e, {tag:p.tag}));
-    box.innerHTML = '<div class="small" style="margin:8px 0 2px"><b>' + esc(p.name) + '</b>　<a href="' + p.page + '" target="_blank" style="color:var(--sub)">Apple Podcasts ↗</a></div>' + eps.map((e,k)=>`<div class="item"><div class="t"><b>${esc(e.title)}</b><span class="pill">${e.date.toLocaleDateString("ja-JP",{month:"numeric",day:"numeric",weekday:"short"})}</span>${e.dur ? '<span class="pill">' + esc(fmtDur(e.dur)) + '</span>' : ""}${have.has(e.guid) ? '<span class="pill">✅ 取り込み済み</span>' : ""}</div>
+    box.innerHTML = '<div class="small" style="margin:8px 0 2px"><b>' + esc(p.name) + '</b>　<a href="' + (p.page||"#") + '" target="_blank" style="color:var(--sub)">' + (p.page ? "Apple Podcasts ↗" : "") + '</a></div>' + eps.map((e,k)=>`<div class="item"><div class="t"><b>${esc(e.title)}</b><span class="pill">${e.date.toLocaleDateString("ja-JP",{month:"numeric",day:"numeric",weekday:"short"})}</span>${e.dur ? '<span class="pill">' + esc(fmtDur(e.dur)) + '</span>' : ""}${have.has(e.guid) ? '<span class="pill">✅ 取り込み済み</span>' : ""}</div>
       <div class="ops"><button data-pod="${k}">${have.has(e.guid) ? "▶ 開く" : "⬇ 取り込む"}</button></div></div>`).join("") || '<p class="small">エピソードが見つかりませんでした</p>';
-  }catch(e){ box.innerHTML = '<p class="small">一覧を読み込めませんでした：' + esc(e.message||String(e)) + '</p>'; }
+  }catch(e){ box.innerHTML = '<p class="small">一覧を読み込めませんでした：' + esc(e.message||String(e)) + (viaProxy() ? "" : "<br>（ブラウザ版では読めない番組があります。アプリ版を最新にすると読めます）") + '</p>'; }
 }
 let POD_EPS = [];
 function fmtDur(d){ if(/^\d+$/.test(d)){ const n = +d; return Math.floor(n/60) + "分"; } const a = d.split(":").map(Number); return a.length === 3 ? (a[0]*60 + a[1]) + "分" : a[0] + "分"; }
@@ -684,11 +717,11 @@ async function grabPod(k){
   const e = POD_EPS[k]; if(!e) return;
   const done = metas.find(m=>m.podGuid === e.guid); if(done){ openItem(done.id); return; }
   const url = e.url.replace(/^http:\/\//, "https://").replace("/proto/http/", "/proto/https/");
-  toast("ダウンロードしています…（15MBほど）", 8000);
+  toast("ダウンロードしています…（長い回は1〜2分かかります）", 10000);
   try{
-    const r = await fetch(url); if(!r.ok) throw new Error("HTTP " + r.status);
+    const r = await netGet(url); if(!r.ok) throw new Error("HTTP " + r.status);
     const b = await r.blob();
-    const d = e.date, nm = `BBC-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}.mp3`;
+    const d = e.date, nm = `${String(e.tag||"pod").replace(/\W+/g,"")||"pod"}-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}.mp3`;
     const id = await importFiles([new File([b], nm, {type:"audio/mpeg"})], {title: e.title, tag: e.tag, podGuid: e.guid});
     toast("取り込みました。開いて「📝 スクリプト」を押してください", 4000); loadPod(podCur);
     if(id) openItem(id);
@@ -843,14 +876,13 @@ au.addEventListener("play", ()=>{ userPaused = false;
   try{ if(window.LoopNative && typeof LoopNative.audioNormal === "function") LoopNative.audioNormal(); }catch(e){}
   // 速さがずれていないかを記録（設定と実際の値）
   if(Math.abs((au.playbackRate||1) - S.rate) > 0.01){ logEv("速さのずれを直しました：" + au.playbackRate + " → " + S.rate); au.playbackRate = S.rate; } });
-$("#podBtn").onclick = ()=>loadPod(0);
-$("#podBtn1").onclick = ()=>loadPod(1);
+renderPodShows();
 addEventListener("offline", ()=>toast("📴 オフラインです。再生・区切り・保存済みのスクリプトと和訳は使えます（スクリプト作り・解説・単語の意味は通信が必要です）", 6000));
 addEventListener("online", ()=>toast("📶 通信が戻りました", 2500));
 $("#repBtn").onclick = ()=>{ const b = $("#repBox"); if(b.style.display === "block"){ b.style.display = "none"; return; } openReport(); };
 $("#bSplit").onclick = ()=>{ if(cur) splitItem(cur.id); };
 setInterval(()=>{ const d = cur ? (cur.duration || au.duration || 0) : 0; $("#bSplit").style.display = d > 20*60 ? "block" : "none"; }, 1500);
-$("#podList").onclick = e=>{ const b = e.target.closest("[data-pod]"); if(b) grabPod(+b.dataset.pod); };
+$("#podShows").onclick = e=>{ const b = e.target.closest("[data-pod]"); if(b){ grabPod(+b.dataset.pod); return; } const c = e.target.closest("[data-show]"); if(c) loadPod(+c.dataset.show); };
 $("#copyDesc").onclick = async ()=>{ const t = $("#appDesc").textContent; try{ await navigator.clipboard.writeText(t); toast("説明をコピーしました"); }catch(e){ prompt("下の文字を全部選んでコピーしてください", t); } };
 /* ---------- 勉強時間の記録（再生している時間を、日ごと・ファイルごとに数える） ---------- */
 const ST = LS.get("ll_study", {days:{}, files:{}});
