@@ -88,6 +88,12 @@ class LoopService : MediaBrowserService() {
                 mediaPlaybackRequiresUserGesture = false; allowFileAccess = true
             }
             w.addJavascriptInterface(Bridge(), "LoopNative")
+            // オフライン用の仕組み（サービスワーカー）を通る通信も、同じように代わりに取りに行く
+            if (Build.VERSION.SDK_INT >= 24) try {
+                android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(object : android.webkit.ServiceWorkerClient() {
+                    override fun shouldInterceptRequest(r: android.webkit.WebResourceRequest) = proxy(r)
+                })
+            } catch (e: Exception) { }
             w.webViewClient = object : android.webkit.WebViewClient() {
                 override fun shouldInterceptRequest(v: android.webkit.WebView, r: android.webkit.WebResourceRequest) = proxy(r)
             }

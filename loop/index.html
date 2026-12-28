@@ -716,17 +716,26 @@ function fmtDur(d){ if(/^\d+$/.test(d)){ const n = +d; return Math.floor(n/60) +
 async function grabPod(k){
   const e = POD_EPS[k]; if(!e) return;
   const done = metas.find(m=>m.podGuid === e.guid); if(done){ openItem(done.id); return; }
-  const url = e.url.replace(/^http:\/\//, "https://").replace("/proto/http/", "/proto/https/");
+  const url = viaProxy() ? e.url : e.url.replace(/^http:\/\//, "https://").replace("/proto/http/", "/proto/https/");
   toast("ダウンロードしています…（長い回は1〜2分かかります）", 10000);
   try{
-    const r = await netGet(url); if(!r.ok) throw new Error("HTTP " + r.status);
-    const b = await r.blob();
+    logEv("ポッドキャスト：ダウンロード開始 " + url.slice(0,80) + (viaProxy() ? "（アプリ経由）" : ""));
+    const r = await netGet(url); if(!r.ok){ let t = ""; try{ t = (await r.text()).slice(0,120); }catch(_){} throw new Error("HTTP " + r.status + (t ? "：" + t : "")); }
+    // 進み具合を出しながら受け取る
+    const total = +(r.headers.get("Content-Length")||0), parts = []; let got = 0, shown = 0;
+    if(r.body && r.body.getReader){ const rd = r.body.getReader(); for(;;){ const {done, value} = await rd.read(); if(done) break; parts.push(value); got += value.length;
+        if(Date.now() - shown > 1500){ shown = Date.now(); toast("ダウンロード中… " + (total ? Math.round(got/total*100) + "%" : Math.round(got/1048576) + "MB"), 2500); } } }
+    else parts.push(new Uint8Array(await r.arrayBuffer()));
+    const b = new Blob(parts, {type:"audio/mpeg"}); if(b.size < 50000) throw new Error("音声が小さすぎます（" + b.size + "バイト）");
+    toast("ダウンロードできました。ライブラリに入れています…", 4000);
     const d = e.date, nm = `${String(e.tag||"pod").replace(/\W+/g,"")||"pod"}-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}.mp3`;
     const id = await importFiles([new File([b], nm, {type:"audio/mpeg"})], {title: e.title, tag: e.tag, podGuid: e.guid});
     toast("取り込みました。開いて「📝 スクリプト」を押してください", 4000); loadPod(podCur);
     if(id) openItem(id);
   }catch(err){
     // ブラウザの制限で直接取り込めないときは、ふつうにダウンロードしてから「＋追加」で入れてもらう
+    logEv("ポッドキャスト：取り込み失敗 " + (err.message||err));
+    if(viaProxy()){ toast("取り込めませんでした：" + (err.message||err) + "（もう一度押してみてください）", 9000); return; }
     toast("アプリに直接は取り込めませんでした。ダウンロードを開くので、保存後に「＋ 追加」で選んでください", 7000);
     window.open(url, "_blank");
   }
