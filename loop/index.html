@@ -1168,6 +1168,8 @@ function renderStudy(){
   if(p === "today"){ title = "今日"; bars = [dayBar(d0, "今日")]; }
   else if(p === "week"){ const m = new Date(d0); m.setDate(m.getDate() - ((m.getDay()+6)%7)); title = `今週（${m.getMonth()+1}/${m.getDate()}〜）`;
     for(let i=0;i<7;i++){ const d = new Date(m); d.setDate(m.getDate()+i); bars.push(dayBar(d, W[d.getDay()])); } }
+  else if(p === "d7"){ const a = new Date(d0); a.setDate(a.getDate()-6); title = `直近7日（${a.getMonth()+1}/${a.getDate()}〜今日）`;
+    for(let i=6;i>=0;i--){ const d = new Date(d0); d.setDate(d.getDate()-i); bars.push(dayBar(d, (i === 0) ? "今日" : W[d.getDay()])); } }
   else if(p === "m30"){ title = "最近1か月（30日）"; for(let i=29;i>=0;i--){ const d = new Date(d0); d.setDate(d.getDate()-i); bars.push(dayBar(d, (i % 5 === 0) ? String(d.getDate()) : "")); } }
   else if(p === "year"){ title = "最近1年（12か月）";
     for(let i=11;i>=0;i--){ const d = new Date(d0.getFullYear(), d0.getMonth()-i, 1); const ym = d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0");
@@ -1190,7 +1192,7 @@ function renderStudy(){
     detail = lg.length ? `<div class="small" style="margin-top:8px">${lg.map(f=>`・${esc(numFirst(f.t||""))}　<b>${fmtT(f.sec)}</b>${f.reps ? "　×" + f.reps : ""}`).join("<br>")}</div>` : `<div class="small" style="margin-top:8px">今日はまだ記録がありません</div>`; }
   const chip = (k, t)=>`<button type="button" class="chip${p === k ? " on" : ""}" data-stp="${k}" style="padding:6px 10px">${t}</button>`;
   el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline"><b>📊 勉強時間</b><span class="small">連続 ${streak}日・累計 ${fmtT(total)}</span></div>
-    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${chip("today","今日")}${chip("week","今週")}${chip("m30","1か月")}${chip("year","1年")}${chip("all","累計")}${chip("ym","月を選ぶ")}
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${chip("today","今日")}${chip("week","今週")}${chip("d7","直近7日")}${chip("m30","1か月")}${chip("year","1年")}${chip("all","累計")}${chip("ym","月を選ぶ")}
       ${p === "ym" ? `<input type="month" id="stYm" value="${STP.ym || today.slice(0,7)}" style="width:auto;padding:4px 6px">` : ""}</div>
     <div class="small" style="margin-top:8px">${title}</div>
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px;text-align:center">
