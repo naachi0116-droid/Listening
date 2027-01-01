@@ -27,6 +27,9 @@
   .chip.on{background:var(--ac);color:#04121d;border-color:var(--ac)}
   .item{display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
   .item:last-child{border-bottom:0}
+  .item .t[data-open]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  #libSheet{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:60;display:none;align-items:flex-end;justify-content:center}
+  #libSheet .box{background:var(--card,#1e2730);border-radius:16px 16px 0 0;padding:14px;width:100%;max-width:560px;display:flex;flex-direction:column;gap:8px}
   .item .t{flex:1;min-width:0}.item .t b{display:block;white-space:normal;word-break:break-word}
   .pill{display:inline-block;padding:1px 8px;border-radius:99px;background:#25303a;font-size:12px;color:var(--sub);margin-right:4px}
   .ops button{padding:6px 9px;font-size:13px;border-radius:7px;border:1px solid var(--line);background:#25303a;color:var(--tx)}
@@ -88,9 +91,10 @@
       <label class="btn pri" style="flex:0 0 auto;margin:0">＋ 追加<input id="addFile" type="file" accept="audio/*,video/*,.m4a,.mp3,.mp4,.wav,.aac,.ogg,.webm" multiple style="display:none"></label>
     </div>
     <div class="chips" id="tags"></div>
-    <div class="row" id="libSortRow" style="margin-top:8px"><select id="libSort" aria-label="並び順"><option value="">最近聞いた順</option><option value="level">英語レベル順</option><option value="cat">カテゴリー別</option><option value="nation">国籍別</option></select><select id="libLevel" aria-label="英語レベル"><option value="">すべてのレベル</option></select></div>
+    <div class="row" id="libSortRow" style="margin-top:8px"><select id="libSort" aria-label="並び順"><option value="">最近聞いた順</option><option value="name">名前順</option><option value="added">追加した順</option><option value="level">英語レベル順</option><option value="cat">カテゴリー別</option><option value="nation">国籍別</option></select><select id="libLevel" aria-label="英語レベル"><option value="">すべてのレベル</option></select></div>
   </div>
   <div class="card" id="list"></div>
+  <div id="libSheet"><div class="box"><b id="shTitle" style="word-break:break-word"></b><button class="btn pri" id="shDone" type="button"></button><button class="btn" id="shCancel" type="button">やめる</button></div></div>
   <p class="small">一度「追加」したファイルはアプリの中に保存されるので、次からはここから選ぶだけです。名前やタグ（BBC、ニュース、商談など）は ✏️ で自由に変えられます。動画ファイルを入れた場合は音声だけを再生します。</p>
 </section>
 
@@ -334,7 +338,7 @@ setTimeout(()=>{   // au（音声）ができてから
 // アプリ版：車の画面（Android Auto）に教材の一覧を出す（最近開いた順）
 function sendLibToCar(){
   try{ if(!window.LoopNative || typeof LoopNative.setLibrary !== "function") return;
-    const list = metas.slice().sort((a,b)=>(b.openedAt||0)-(a.openedAt||0) || (b.addedAt||0)-(a.addedAt||0)).slice(0, 80).map(m=>({id: m.id, t: numFirst(m.title || ""),
+    const list = metas.filter(m=>!m.done).sort((a,b)=>(b.openedAt||0)-(a.openedAt||0) || (b.addedAt||0)-(a.addedAt||0)).slice(0, 80).map(m=>({id: m.id, t: numFirst(m.title || ""),
       s: [m.duration ? fmtDur(m.duration) : "", m.script && m.script.length ? "スクリプトあり" : "", ST.files && ST.files[m.id] ? "⏱" + fmtT(ST.files[m.id]) : ""].filter(Boolean).join("・")}));
     LoopNative.setLibrary(JSON.stringify(list)); }catch(e){ console.warn(e); }
 }
@@ -345,15 +349,21 @@ function renderLib(){
   const q = $("#q").value.trim().toLowerCase();
   const lvs = [...new Set(metas.map(m=>lvKey(m.level)).filter(Boolean))].sort(), lvSel = $("#libLevel"), lvNow = lvs.includes(S.libLevel) ? S.libLevel : "";
   lvSel.innerHTML = '<option value="">すべてのレベル</option>' + lvs.map(v=>`<option value="${v}">${v}</option>`).join(""); lvSel.value = lvNow; $("#libSort").value = S.libSort || "";
-  $("#libSortRow").style.display = metas.some(m=>m.level || m.cat) ? "" : "none";
-  const list = metas.filter(m=>(!lvNow || lvKey(m.level)===lvNow) && (!tagFilter || m.tag===tagFilter) && (!q || (m.title+" "+(m.tag||"")+" "+m.name+" "+(m.speaker||"")+" "+(m.nation||"")+" "+(m.source||"")).toLowerCase().includes(q) || (m.script||[]).some(s=>(s.en||"").toLowerCase().includes(q))))
+  $("#libSortRow").style.display = "none";   // 並び順はリストの上のボタンで選ぶ
+  const inDone = libFolder === "done", searching = !!(q || tagFilter || lvNow);
+  const doneN = metas.filter(m=>m.done).length;
+  const list = metas.filter(m=>(searching ? true : (inDone ? !!m.done : !m.done)) && (!lvNow || lvKey(m.level)===lvNow) && (!tagFilter || m.tag===tagFilter) && (!q || (m.title+" "+(m.tag||"")+" "+m.name+" "+(m.speaker||"")+" "+(m.nation||"")+" "+(m.source||"")).toLowerCase().includes(q) || (m.script||[]).some(s=>(s.en||"").toLowerCase().includes(q))))
                     .sort(libSortFn());
   if(!metas.length){ $("#list").innerHTML = '<p class="small">まだありません。「＋ 追加」から音声や動画のファイルを選んでください（何個でもまとめて選べます）。</p>'; return; }
   // 前回聞いたファイルを一番上に出す（検索・タグで絞っていないとき）
-  const lastM = metas.filter(m=>m.openedAt).sort((a,b)=>b.openedAt-a.openedAt)[0];
-  const head = (lastM && !q && !tagFilter && !lvNow && !S.libSort && editing!==lastM.id) ? '<div class="small" style="margin:2px 0 4px;font-weight:bold">▶ 前回の続き</div>' + libRow(lastM) + '<div class="small" style="margin:12px 0 4px;font-weight:bold">すべてのファイル</div>' : "";
+  const lastM = metas.filter(m=>m.openedAt && !m.done).sort((a,b)=>b.openedAt-a.openedAt)[0];
+  const sorts = [["", "最近聞いた順"], ["name", "名前順"], ["added", "追加した順"]].concat(metas.some(m=>m.level) ? [["level", "レベル順"]] : [], metas.some(m=>m.cat) ? [["cat", "カテゴリー別"]] : [], metas.some(m=>m.nation) ? [["nation", "国籍別"]] : []);
+  const sortBar = '<div class="chips" id="libSorts" style="margin:0 0 10px">' + sorts.map(x=>'<span class="chip' + ((S.libSort||"") === x[0] ? " on" : "") + '" data-sort="' + x[0] + '">' + x[1] + '</span>').join("") + '</div>';
+  const folderRow = !searching && !inDone && doneN ? '<div class="item" data-folder="done" style="cursor:pointer"><div class="t"><b>📁 完了済み（' + doneN + '）</b><div class="small">終わった教材。押すと中を見られます</div></div><div style="font-size:22px;color:var(--sub)">›</div></div>' : "";
+  const head = inDone && !searching ? sortBar + '<div class="item" data-folder="" style="cursor:pointer"><div class="t"><b>‹ ライブラリに戻る</b></div></div><div class="small" style="margin:10px 0 4px;font-weight:bold">📁 完了済み（' + doneN + '）　長押しでライブラリに戻せます</div>'
+    : sortBar + ((lastM && !searching && !(S.libSort||"").match(/level|cat|nation/) && editing!==lastM.id) ? '<div class="small" style="margin:2px 0 4px;font-weight:bold">▶ 前回の続き</div>' + libRow(lastM) + '<div class="small" style="margin:12px 0 4px;font-weight:bold">すべてのファイル　<span style="font-weight:normal">（長押しで完了済みに入れられます）</span></div>' : "") + folderRow;
   let grp = null; const grpOf = m=>S.libSort === "level" ? (m.level ? "レベル " + lvKey(m.level) : "レベルなし") : S.libSort === "cat" ? (m.cat || m.tag || "カテゴリーなし") : S.libSort === "nation" ? (m.nation || "国籍の記録なし") : "";
-  $("#list").innerHTML = head + list.map(m=>{ const g = grpOf(m), h = g !== "" && g !== grp ? '<div class="small" style="margin:12px 0 4px;font-weight:bold">' + esc(g) + '</div>' : ""; grp = g; return h + rowOf(m); }).join("") + '<datalist id="tagList">' + tags.map(t=>'<option value="'+esc(t)+'">').join("") + '<option value="BBC"><option value="ニュース"><option value="商談"><option value="ポッドキャスト"></datalist>';
+  $("#list").innerHTML = head + (inDone && !list.length ? '<p class="small">まだ何も入っていません。</p>' : "") + list.map(m=>{ const g = grpOf(m), h = g !== "" && g !== grp ? '<div class="small" style="margin:12px 0 4px;font-weight:bold">' + esc(g) + '</div>' : ""; grp = g; return h + rowOf(m); }).join("") + '<datalist id="tagList">' + tags.map(t=>'<option value="'+esc(t)+'">').join("") + '<option value="BBC"><option value="ニュース"><option value="商談"><option value="ポッドキャスト"></datalist>';
   function rowOf(m){
     if(editing===m.id) return `<div class="item"><div class="t"><label>名前</label><input id="eTitle" value="${esc(m.title)}"><label>タグ</label><input id="eTag" value="${esc(m.tag||"")}" placeholder="BBC、ニュース、商談 など" list="tagList"><label>元のファイルの場所（メモ）</label><input id="eWhere" value="${esc(m.where||"")}" placeholder="例：Googleドライブ／英語学習"></div>
       <div class="ops" style="display:flex;flex-direction:column;gap:4px"><button data-save="${m.id}">保存</button><button data-cancel="1">戻る</button></div></div>`;
@@ -363,6 +373,8 @@ function renderLib(){
 const lvKey = l=>(String(l||"").match(/[ABC][12]/) || [""])[0];
 function libSortFn(){
   const c = (a,b)=>String(a).localeCompare(String(b), "ja"), lv = m=>lvKey(m.level) || "Z", ct = m=>m.cat || m.tag || "\uffff", nt = m=>m.nation || "\uffff";
+  if(S.libSort === "name") return (a,b)=>String(numFirst(a.title||"")).localeCompare(String(numFirst(b.title||"")), "ja", {numeric:true});
+  if(S.libSort === "added") return (a,b)=>((b.addedAt||0) - (a.addedAt||0));
   if(S.libSort === "level") return (a,b)=>c(lv(a), lv(b)) || c(a.title, b.title);
   if(S.libSort === "cat") return (a,b)=>c(ct(a), ct(b)) || c(lv(a), lv(b)) || c(a.title, b.title);
   if(S.libSort === "nation") return (a,b)=>c(nt(a), nt(b)) || c(lv(a), lv(b)) || c(a.title, b.title);
@@ -383,13 +395,38 @@ function libOrder(a,b){
 }
 function libRow(m){
     const pct = m.duration ? Math.round((m.lastPos||0)/m.duration*100) : 0;
-    return `<div class="item"><div class="t" data-open="${m.id}" style="cursor:pointer"><b>${/^video/.test(m.type)?"🎬 ":"🎧 "}${esc(numFirst(m.title))}</b>
+    return `<div class="item"><div class="t" data-open="${m.id}" style="cursor:pointer"><b>${m.done?"✅ ":""}${/^video/.test(m.type)?"🎬 ":"🎧 "}${esc(numFirst(m.title))}</b>
       <span class="pill">${fmt(m.duration)}</span>${m.tag?'<span class="pill">'+esc(m.tag)+'</span>':""}${m.script?'<span class="pill">📝 '+m.script.length+'文</span>':""}${pct?'<span class="pill">'+pct+'%</span>':""}${(()=>{ try{ const t = ST.files[m.id]; return t >= 60 ? '<span class="pill">⏱ ' + fmtT(t) + '</span>' : ""; }catch(e){ return ""; } })()}${infoLine(m)}<div class="small" style="margin-top:2px">元のファイル：${esc(m.name||"")}${m.where?"（"+esc(m.where)+"）":""}</div></div>
       <div class="ops" style="display:flex;gap:4px">${(m.duration||0) > 20*60 || !m.duration ? (()=>{ const ps = metas.filter(x=>x.partOf === m.id); const n = Math.max(0, ...ps.map(x=>{ const r = numFirst(x.title).match(/^【\d+\/(\d+)】/); return r ? +r[1] : 0; })); return ps.length && ps.length < n ? `<button data-split="${m.id}" title="途中で止まった続きを分ける" style="color:#ffd54a">✂ 続き ${ps.length}/${n}</button>` : `<button data-split="${m.id}" title="15分ずつに分ける">✂</button>`; })() : ""}<button data-edit="${m.id}">✏️</button><button data-del="${m.id}">🗑</button></div></div>`;
 }
 $("#q").oninput = renderLib;
 $("#tags").onclick = e=>{ const c = e.target.closest(".chip"); if(!c) return; tagFilter = c.dataset.t; renderLib(); };
+let libFolder = "", lpTimer = 0, lpFired = false, lpX = 0, lpY = 0, shId = null;
+function openSheet(id){
+  const m = metas.find(x=>x.id===id); if(!m) return; shId = id;
+  $("#shTitle").textContent = numFirst(m.title || "");
+  $("#shDone").textContent = m.done ? "↩ ライブラリに戻す" : "✅ 完了済みフォルダに入れる";
+  $("#libSheet").style.display = "flex"; try{ navigator.vibrate && navigator.vibrate(30); }catch(e){}
+}
+$("#shCancel").onclick = ()=>{ $("#libSheet").style.display = "none"; };
+$("#libSheet").onclick = e=>{ if(e.target.id === "libSheet") $("#libSheet").style.display = "none"; };
+$("#shDone").onclick = async ()=>{
+  const m = metas.find(x=>x.id===shId); $("#libSheet").style.display = "none"; if(!m) return;
+  m.done = !m.done; if(m.done) m.doneAt = Date.now(); await DB.put("meta", m);
+  renderLib(); sendLibToCar(); toast(m.done ? "完了済みフォルダに入れました" : "ライブラリに戻しました");
+};
+// 長押し（0.6秒）でメニュー
+$("#list").addEventListener("pointerdown", e=>{
+  const t = e.target.closest("[data-open]"); lpFired = false; clearTimeout(lpTimer); if(!t) return;
+  lpX = e.clientX; lpY = e.clientY; lpTimer = setTimeout(()=>{ lpFired = true; openSheet(t.dataset.open); }, 600);
+});
+["pointerup","pointercancel","pointerleave"].forEach(ev=>$("#list").addEventListener(ev, ()=>clearTimeout(lpTimer)));
+$("#list").addEventListener("pointermove", e=>{ if(Math.abs(e.clientX-lpX) + Math.abs(e.clientY-lpY) > 12) clearTimeout(lpTimer); });
+$("#list").addEventListener("contextmenu", e=>{ if(e.target.closest("[data-open]")) e.preventDefault(); });
 $("#list").onclick = async e=>{
+  if(lpFired){ lpFired = false; e.preventDefault(); return; }
+  const sc = e.target.closest("[data-sort]"); if(sc){ S.libSort = sc.dataset.sort; saveS(); renderLib(); return; }
+  const fd = e.target.closest("[data-folder]"); if(fd){ libFolder = fd.dataset.folder; renderLib(); window.scrollTo(0, $("#list").offsetTop - 80); return; }
   const b = e.target.closest("[data-open],[data-edit],[data-del],[data-save],[data-cancel],[data-split]"); if(!b) return;
   if(b.dataset.split){
     if(!b.dataset.sure){ b.dataset.sure = "1"; const old = b.textContent; b.textContent = "15分ずつ分ける？"; setTimeout(()=>{ delete b.dataset.sure; b.textContent = old; }, 3500); return; }
